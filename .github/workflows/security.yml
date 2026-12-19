@@ -55,8 +55,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Dart is not supported by CodeQL; this covers the Edge Functions and the workflows.
-        language: [actions, javascript-typescript]
+        # Dart is not supported by CodeQL; this covers the workflows.
+        language: [actions]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

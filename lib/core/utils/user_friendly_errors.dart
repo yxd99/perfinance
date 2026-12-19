@@ -77,7 +77,7 @@ class UserFriendlyErrors {
     if (lower.contains('401') || lower.contains('invalid jwt')) {
       return 'El servidor rechazó el acceso a la función (401). Si usas la clave publicable '
           'sb_publishable_…, la verificación JWT del proxy de Edge Functions no es compatible: '
-          'despliega send-expense-export con verify_jwt desactivado (ver supabase/config.toml) '
+          'despliega send-expense-export con verify_jwt desactivado (ver config.toml en perfinance-supabase) '
           'o habilita de nuevo la clave anon legacy en Supabase → Settings → API. '
           'No suele ser un proyecto distinto; revisa también que ejecutes la app con '
           '--dart-define-from-file=dart_defines.json.';

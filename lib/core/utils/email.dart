@@ -1,5 +1,5 @@
 /// Formato de correo aceptado por la app. Debe coincidir con `isValidEmail` en
-/// `supabase/functions/send-receivable-notification/recipient.ts`.
+/// `send-receivable-notification/recipient.ts`, en `perfinance-supabase`.
 final _emailPattern = RegExp(
   r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$',
 );

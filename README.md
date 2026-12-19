@@ -96,13 +96,14 @@ historial**, por eso los datos locales nunca se recortan por fecha.
 
 | Pieza | Ubicación | Responsabilidad |
 | --- | --- | --- |
-| Migraciones | `supabase/migrations` | Esquema de Postgres, índices, triggers y políticas RLS, en orden `NNN_descripcion.sql`. |
+| Migraciones | Repo `perfinance-supabase` | Esquema de Postgres, índices, triggers y políticas RLS. Aquí queda `test/fixtures/schema.json`, con las columnas que la app sube. |
 | `trg_tombstone` | Trigger por tabla | Anota cada borrado en `deleted_records` para que los demás dispositivos lo repliquen. |
 | `*_updated_at` | Trigger por tabla | Sella `updated_at` con la hora del servidor; es la base del pull incremental. |
-| Deuda espejo | `007_cross_user_debt.sql` | Al registrar un "me deben" de un usuario existente le crea una deuda de solo lectura (`mirrored_debts`). |
+| Deuda espejo | Trigger | Al registrar un "me deben" de un usuario existente le crea una deuda de solo lectura (`mirrored_debts`). |
 | `log-wallet-expense` | Edge Function | Registra un egreso desde el atajo de iOS. |
 | `send-expense-export` | Edge Function | Envía la exportación de egresos por correo. |
-| `send-receivable-notification` | Edge Function | Avisa por correo a quien te debe, con lista de destinatarios permitidos y cuota mensual. |
+| `send-receivable-notification` | Edge Function | Avisa por correo a quien te debe, solo a direcciones habilitadas y con límite mensual. |
+| `process-waiting-emails` | Edge Function | Envía los correos que quedaron en espera. |
 | `delete-account` | Edge Function | Borra la cuenta y todos sus datos. |
 | `financial-advisor` | Edge Function | Chat con asesor financiero (apagado por defecto en `lib/core/config/features.dart`). |
 
@@ -208,17 +209,13 @@ lib/
 │   └── repositories/# único acceso a SQLite
 ├── features/        # una carpeta por módulo: pantallas + providers
 └── services/        # sincronización, conectividad, cálculos
-supabase/
-├── migrations/      # esquema de Postgres, triggers y RLS
-└── functions/       # Edge Functions (Deno)
 test/                # tests unitarios, de widgets y de contrato de esquema
 docs/                # guías de release y operación
 ```
 
 ## Puesta en marcha
 
-**Requisitos:** Flutter 3.47+, [Supabase CLI](https://supabase.com/docs/guides/cli) y un proyecto
-propio de Supabase.
+**Requisitos:** Flutter 3.47+ y un proyecto propio de Supabase.
 
 1. **Clona e instala dependencias**
    ```bash
@@ -227,13 +224,9 @@ propio de Supabase.
    flutter pub get
    ```
 
-2. **Aplica las migraciones** en tu proyecto de Supabase:
-   ```bash
-   supabase link --project-ref <tu-project-ref>
-   supabase db push
-   ```
-   Todo cambio de esquema va como un archivo nuevo en `supabase/migrations/` y se aplica con
-   `supabase db push`, nunca a mano desde el dashboard.
+2. **Prepara la base.** El esquema y las Edge Functions viven en un repo aparte,
+   `perfinance-supabase`, que no es público. Sin él, la app compila y sus tests pasan, pero no tiene
+   con qué sincronizar.
 
 3. **Configura Auth**: en *Authentication → Providers → Email* puedes desactivar *Confirm email*
    para que el registro inicie sesión de inmediato.
@@ -245,12 +238,6 @@ propio de Supabase.
    ```
    `dart_defines.json` está en `.gitignore`. Sin `SENTRY_DSN`, Sentry queda apagado.
 
-5. **Edge Functions** (opcional):
-   ```bash
-   supabase secrets set RESEND_API_KEY=...
-   supabase functions deploy send-expense-export
-   ```
-
 ## Tests y calidad
 
 ```bash
@@ -260,8 +247,8 @@ flutter test
 
 - `openTestDatabase()` (`test/helpers/db_helper.dart`) levanta SQLite en memoria con el esquema real;
   con `fromVersion` prueba la migración desde un esquema histórico.
-- `test/data/schema_contract_test.dart` falla si un modelo envía una columna que ninguna migración
-  de Supabase crea. Es la red de seguridad contra el desfase entre el esquema local y el remoto.
+- `test/data/schema_contract_test.dart` falla si un modelo envía una columna que no está en
+  `test/fixtures/schema.json`, generado desde las migraciones de Supabase. Es la red de seguridad contra el desfase entre el esquema local y el remoto.
 - La lógica de sincronización vive en funciones puras testeables (`paged_fetch.dart`,
   `pull_cursor.dart`), porque `SyncService` depende de Supabase.
 

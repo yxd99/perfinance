@@ -1,0 +1,15 @@
+{
+  "lastMigration": "023",
+  "tables": {
+    "automatic_payments": ["id", "user_id", "payment_type", "payment_ref", "amount", "description", "next_run_date", "created_at", "updated_at", "payment_day_of_month", "frequency", "status"],
+    "card_payments": ["id", "card_id", "amount", "date", "created_at", "updated_at"],
+    "credit_cards": ["id", "user_id", "alias", "cut_off_day", "management_fee", "created_at", "updated_at", "is_active", "color_slot"],
+    "debt_payments": ["id", "debt_id", "amount", "date", "created_at", "updated_at"],
+    "debts": ["id", "user_id", "name", "total_amount", "number_of_installments", "due_date", "created_at", "updated_at", "status"],
+    "expenses": ["id", "user_id", "amount", "date", "payment_type", "payment_ref", "description", "created_at", "updated_at"],
+    "min_payment_configs": ["id", "card_id", "amount", "year", "month", "effective_day", "created_at", "updated_at"],
+    "payment_methods": ["id", "user_id", "name", "type", "created_at", "updated_at", "color_slot"],
+    "receivable_payments": ["id", "receivable_id", "amount", "date", "note", "created_at", "updated_at"],
+    "receivables": ["id", "user_id", "debtor_name", "debtor_email", "total_amount", "description", "due_date", "status", "created_at", "updated_at"]
+  }
+}

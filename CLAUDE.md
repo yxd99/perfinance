@@ -12,6 +12,7 @@ App móvil (Flutter, iOS y Android) de finanzas personales, uso personal del aut
 - **Pagos automáticos**: generan egresos recurrentes; estado `active | paused`.
 - **Dashboard** y **chat con asesor financiero** (edge function `financial-advisor`).
 - **Apple Wallet**: un atajo de iOS llama a la edge function `log-wallet-expense` al pagar y crea el egreso en Supabase (`[Wallet]: comercio`) sin abrir la app; llega al teléfono por el pull. Se autentica con un token personal (`shortcut_tokens`), no con la sesión. La tarjeta de Wallet se resuelve por asignación guardada (`wallet_cards`, solo en la nube) y, si no hay, por parecido de nombre. Es la única escritura que no pasa por SQLite local.
+- **Correos** (avisos de cobro y exportación): el servidor los envía solo a direcciones habilitadas; los demás quedan en espera y salen después (`NotificationResult`, `ExpenseExportResult`).
 
 ## Arquitectura: offline-first
 
@@ -21,7 +22,7 @@ Regla central: **toda lectura y escritura de la app va contra SQLite local**. Su
 - `lib/data/repositories/` — único acceso a SQLite. Cada fila lleva `sync_status`: `synced | pending_insert | pending_update | pending_delete`.
 - `lib/services/sync_service.dart` — sincronización con Supabase.
 - `lib/features/` — pantallas y providers (Riverpod, `FutureProvider` + repositorio, sin notifiers).
-- `supabase/migrations/` — esquema de Postgres, triggers y RLS. `supabase/functions/` — edge functions.
+- Supabase (migraciones, RLS, edge functions y sus pruebas) vive en otro repo, `perfinance-supabase`, compartido con el panel `perfinance-admin`. Aquí solo queda `test/fixtures/schema.json`, la copia de las columnas que la app sube.
 
 Los saldos (deuda de tarjeta, pagado de una deuda) se calculan en local sobre **todo el historial**. No recortar los datos locales por fecha.
 
@@ -37,13 +38,13 @@ Los saldos (deuda de tarjeta, pagado de una deuda) se calculan en local sobre **
 
 El esquema local y el de Supabase se desfasaron dos veces y causaron pérdida de datos. Para cualquier columna o tabla nueva que se sincronice:
 
-1. Migración de Supabase en `supabase/migrations/NNN_descripcion.sql`, aplicada con `supabase db push`. Nunca SQL a mano desde el dashboard.
+1. Migración en `perfinance-supabase` (`NNN_<nombre>.sql`; `NNN_admin_*` es del panel). Ese repo es el único que aplica migraciones y despliega funciones. Nunca SQL a mano desde el dashboard.
 2. SQLite: subir `appSchemaVersion`, agregar el cambio en `upgradeAppSchema` **y** en `createAppSchema`.
 3. Modelo (`toJson`/`fromJson`), repositorio (`insert`, `update`, `upsertFromRemote`, mapeo de fila) y el mapeo del pull en `sync_service.dart`.
-4. `test/data/schema_contract_test.dart` debe pasar: falla si un modelo envía una columna que ninguna migración crea.
+4. Regenerar `test/fixtures/schema.json` con `scripts/export-app-schema.sh` de `perfinance-supabase`. `test/data/schema_contract_test.dart` debe pasar: falla si un modelo envía una columna que ese archivo no tiene y, si el otro repo está en la máquina (`../perfinance-supabase` o `PERFINANCE_SUPABASE_DIR`), también si el archivo quedó viejo.
 5. Tabla nueva que se sube: agregarla a `pushedTables` (`lib/services/pending_changes.dart`) y crearle el trigger `trg_tombstone`.
 
-Las edge functions leen las tablas directo: revisar `supabase/functions/` si se renombra o elimina una columna.
+Las edge functions leen las tablas directo: revisar `perfinance-supabase` si se renombra o elimina una columna.
 
 ## Errores
 
@@ -53,7 +54,7 @@ Reportar siempre con `ErrorReporter.capture(e, st, operation: 'area.accion', det
 
 - Ejecutar: `flutter run --dart-define-from-file=dart_defines.json` (claves en `dart_defines.json.example`; sin `SENTRY_DSN` Sentry queda apagado).
 - Tests: `flutter test`. Análisis: `flutter analyze`.
-- Migraciones: `supabase migration list --linked`, `supabase db push`.
+- Migraciones y edge functions: desde `perfinance-supabase`, no desde aquí.
 - Release Android: push a `main` compila el APK y lo sube a Drive (`.github/workflows/android-release.yml`). Setup y secrets en `docs/release-android.md`.
 
 ## Tests
