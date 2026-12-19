@@ -85,6 +85,7 @@ void main() {
         event: event,
         recipientEmail: recipientEmail,
         creditorEmail: creditorEmail,
+        receivableId: 'receivable-1',
         debtorName: 'Juan Pérez',
         description: description,
         totalAmount: 400000,
@@ -150,6 +151,8 @@ void main() {
     test('includes recipientEmail, debtorName, totalAmount, remainingBalance', () async {
       await service.notify(payload());
       final body = sentBody();
+      expect(body['apiVersion'], 2);
+      expect(body['receivableId'], 'receivable-1');
       expect(body['recipientEmail'], 'debtor@example.com');
       expect(body['debtorName'], 'Juan Pérez');
       expect(body['totalAmount'], 400000);
@@ -218,6 +221,11 @@ void main() {
       expect(await service.notify(payload()), NotificationResult.pendingApproval);
     });
 
+    test('returns pendingSync when the server is still waiting for the data', () async {
+      fakeFunctions.responseData = {'ok': true, 'sent': false, 'status': 'pending_sync'};
+      expect(await service.notify(payload()), NotificationResult.pendingSync);
+    });
+
     test('notificationNotice tells the user what happened with the email', () {
       expect(notificationNotice(NotificationResult.sent, 'ana@gmail.com'), 'Le avisamos a ana@gmail.com.');
       expect(
@@ -227,6 +235,10 @@ void main() {
       expect(
         notificationNotice(NotificationResult.quotaExceeded, 'ana@gmail.com'),
         'Llegaste al límite de correos de este mes; no le enviamos el aviso a ana@gmail.com.',
+      );
+      expect(
+        notificationNotice(NotificationResult.pendingSync, 'ana@gmail.com'),
+        'El aviso a ana@gmail.com saldrá cuando se sincronicen tus datos.',
       );
       expect(notificationNotice(NotificationResult.skipped, 'ana@gmail.com'), isNull);
     });

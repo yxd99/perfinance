@@ -95,10 +95,12 @@ Future<bool> confirmAndSettleInFull(BuildContext context, Receivable receivable,
 
   final email = receivable.debtorEmail;
   if (remaining > 0 && email != null) {
+    await container.read(syncServiceProvider).pushBeforeNotify();
     try {
       await container.read(receivableNotificationServiceProvider).notify(
             ReceivableNotificationPayload(
               event: ReceivableNotificationEvent.paymentRecorded,
+              receivableId: receivable.id,
               recipientEmail: email,
               debtorName: receivable.debtorName,
               description: receivable.description,

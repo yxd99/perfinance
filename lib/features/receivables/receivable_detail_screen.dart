@@ -336,11 +336,13 @@ class _ReceivableDetailScreenState extends ConsumerState<ReceivableDetailScreen>
     );
     if (ok != true || !mounted) return;
 
+    // Se leen antes de esperar: si sales de la pantalla, el aviso se envía igual.
+    final sync = ref.read(syncServiceProvider);
+    final notifier = ref.read(receivableNotificationServiceProvider);
     setState(() => _sendingReminder = true);
     try {
-      final result = await ref
-          .read(receivableNotificationServiceProvider)
-          .notify(
+      await sync.pushBeforeNotify();
+      final result = await notifier.notify(
             ReceivableNotificationPayload(
               event: ReceivableNotificationEvent.reminder,
               recipientEmail: email,
@@ -428,17 +430,22 @@ class _ReceivableDetailScreenState extends ConsumerState<ReceivableDetailScreen>
         ],
       ),
     );
-    if (ok == true) {
-      await ref.read(receivablePaymentRepositoryProvider).delete(p.id);
-      final updatedPayments = await ref.read(receivablePaymentRepositoryProvider).getByReceivableId(_receivable.id);
+    if (ok == true && mounted) {
+      // Se leen antes de esperar: si sales de la pantalla, el aviso se envía igual.
+      final payRepo = ref.read(receivablePaymentRepositoryProvider);
+      final sync = ref.read(syncServiceProvider);
+      final notifier = ref.read(receivableNotificationServiceProvider);
+      await payRepo.delete(p.id);
+      if (mounted) ref.invalidate(receivablesListProvider);
+      final updatedPayments = await payRepo.getByReceivableId(_receivable.id);
       final newRemaining = _receivable.totalAmount - updatedPayments.fold(0.0, (s, pay) => s + pay.amount);
       if (_receivable.debtorEmail != null) {
+        await sync.pushBeforeNotify();
         try {
-          await ref
-              .read(receivableNotificationServiceProvider)
-              .notify(
+          await notifier.notify(
                 ReceivableNotificationPayload(
                   event: ReceivableNotificationEvent.paymentDeleted,
+                  receivableId: _receivable.id,
                   recipientEmail: _receivable.debtorEmail!,
                   debtorName: _receivable.debtorName,
                   description: _receivable.description,
@@ -459,9 +466,11 @@ class _ReceivableDetailScreenState extends ConsumerState<ReceivableDetailScreen>
           );
         }
       }
-      await _reload();
-      ref.invalidate(receivablesListProvider);
-      ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
+      if (mounted) {
+        await _reload();
+        if (mounted) ref.invalidate(receivablesListProvider);
+      }
+      sync.pushPendingIfOnline().catchError(
             (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'receivables.push'),
           );
     }

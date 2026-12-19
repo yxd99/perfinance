@@ -155,6 +155,7 @@ class _RegisterPaymentSheetState extends ConsumerState<_RegisterPaymentSheet> {
 
     final payRepo = ref.read(receivablePaymentRepositoryProvider);
     final notifService = ref.read(receivableNotificationServiceProvider);
+    final sync = ref.read(syncServiceProvider);
     // Null si no se intentó avisar o si el aviso falló.
     NotificationResult? notifResult;
 
@@ -175,9 +176,12 @@ class _RegisterPaymentSheetState extends ConsumerState<_RegisterPaymentSheet> {
         final newRemaining = widget.receivable.totalAmount -
             updatedPayments.fold(0.0, (s, p) => s + p.amount);
         if (widget.receivable.debtorEmail != null) {
+          if (mounted) ref.invalidate(receivablesListProvider);
+          await sync.pushBeforeNotify();
           try {
             notifResult = await notifService.notify(ReceivableNotificationPayload(
               event: ReceivableNotificationEvent.paymentEdited,
+              receivableId: widget.receivable.id,
               recipientEmail: widget.receivable.debtorEmail!,
               debtorName: widget.receivable.debtorName,
               description: widget.receivable.description,
@@ -209,9 +213,12 @@ class _RegisterPaymentSheetState extends ConsumerState<_RegisterPaymentSheet> {
         final newRemaining = widget.receivable.totalAmount -
             updatedPayments.fold(0.0, (s, p) => s + p.amount);
         if (widget.receivable.debtorEmail != null) {
+          if (mounted) ref.invalidate(receivablesListProvider);
+          await sync.pushBeforeNotify();
           try {
             notifResult = await notifService.notify(ReceivableNotificationPayload(
               event: ReceivableNotificationEvent.paymentRecorded,
+              receivableId: widget.receivable.id,
               recipientEmail: widget.receivable.debtorEmail!,
               debtorName: widget.receivable.debtorName,
               description: widget.receivable.description,

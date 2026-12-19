@@ -9,14 +9,24 @@ final expenseExportServiceProvider = Provider<ExpenseExportService>((ref) {
   return ExpenseExportService(Supabase.instance.client);
 });
 
+enum ExpenseExportResult {
+  /// El servidor envió el archivo.
+  sent,
+
+  /// Tu correo aún no está habilitado; el archivo llega cuando lo habiliten.
+  pendingApproval,
+}
+
 class ExpenseExportService {
-  ExpenseExportService(this._client);
+  ExpenseExportService(this._client, {bool? isConfiguredOverride})
+      : _isConfigured = isConfiguredOverride ?? SupabaseConfig.isConfigured;
 
   final SupabaseClient _client;
+  final bool _isConfigured;
 
   /// Llama la Edge Function `send-expense-export`; lanza si falla HTTP o respuesta no OK.
-  Future<void> sendExpenseExportEmail(ExpenseExportWindow window) async {
-    if (!SupabaseConfig.isConfigured) {
+  Future<ExpenseExportResult> sendExpenseExportEmail(ExpenseExportWindow window) async {
+    if (!_isConfigured) {
       throw StateError('SUPABASE_URL / SUPABASE_ANON_KEY no configurados.');
     }
 
@@ -48,6 +58,8 @@ class ExpenseExportService {
         String? recipientEmail,
       ) {
         final body = <String, dynamic>{
+          // 2 = entiende pending_approval.
+          'apiVersion': 2,
           'rangeLabel': window.rangeLabel,
           'windowStartIso': window.windowStartIso,
           'windowEndIso': window.windowEndIso,
@@ -99,6 +111,9 @@ class ExpenseExportService {
         final err = _parseFunctionError(data, res.status);
         throw Exception(err);
       }
+      return data is Map && data['status'] == 'pending_approval'
+          ? ExpenseExportResult.pendingApproval
+          : ExpenseExportResult.sent;
     } on FunctionException catch (e) {
       final err = _parseFunctionError(e.details, e.status);
       throw Exception(err);

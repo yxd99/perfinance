@@ -1,13 +1,100 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perfinance/data/models/receivable.dart';
 import 'package:perfinance/data/repositories/receivable_repository.dart';
+import 'package:perfinance/features/auth/auth_provider.dart';
 import 'package:perfinance/features/receivables/receivable_form_screen.dart';
+import 'package:perfinance/features/receivables/receivable_notification_service.dart';
+import 'package:perfinance/services/sync_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../../helpers/db_helper.dart';
 
+class _FakeRepository implements ReceivableRepository {
+  final inserted = <Receivable>[];
+
+  @override
+  Future<void> insert(Receivable r) async => inserted.add(r);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// La subida previa al aviso no termina hasta completar [push].
+class _SlowSyncService implements SyncService {
+  final push = Completer<void>();
+
+  @override
+  Future<void> pushBeforeNotify({Duration timeout = const Duration(seconds: 10)}) => push.future;
+
+  @override
+  Future<void> pushPendingIfOnline() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeNotifier implements ReceivableNotificationService {
+  final sent = <ReceivableNotificationPayload>[];
+
+  @override
+  Future<NotificationResult> notify(ReceivableNotificationPayload payload) async {
+    sent.add(payload);
+    return NotificationResult.sent;
+  }
+}
+
 void main() {
+  testWidgets('leaving the screen during the sync still sends the notice', (tester) async {
+    final repo = _FakeRepository();
+    final sync = _SlowSyncService();
+    final notifier = _FakeNotifier();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          receivableRepositoryProvider.overrideWithValue(repo),
+          syncServiceProvider.overrideWithValue(sync),
+          receivableNotificationServiceProvider.overrideWithValue(notifier),
+          authStateProvider.overrideWith(
+            (ref) => Stream.value(const User(id: 'u1', appMetadata: {}, userMetadata: {}, aud: '', createdAt: '')),
+          ),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const ReceivableFormScreen()),
+              ),
+              child: const Text('Abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Nombre del responsable'), 'Juan');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Email (opcional)'), 'juan@example.com');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Monto total adeudado'), '1000');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(repo.inserted, hasLength(1));
+    expect(notifier.sent, isEmpty, reason: 'waits for the sync');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(ReceivableFormScreen), findsNothing);
+    sync.push.complete();
+    await tester.pumpAndSettle();
+
+    expect(notifier.sent.single.receivableId, repo.inserted.single.id);
+    expect(tester.takeException(), isNull);
+  });
+
   group('ReceivableFormScreen', () {
     late ProviderContainer container;
     late ReceivableRepository repo;

@@ -149,6 +149,10 @@ class _ReceivableFormScreenState extends ConsumerState<ReceivableFormScreen> {
         createdAt: r.createdAt,
       ));
     } else {
+      // Se leen antes de esperar: si sales de la pantalla mientras se sincroniza,
+      // el aviso se envía igual.
+      final sync = ref.read(syncServiceProvider);
+      final notifier = ref.read(receivableNotificationServiceProvider);
       final user = await ref.read(authStateProvider.future);
       if (user == null) return;
       final newReceivable = Receivable(
@@ -160,11 +164,14 @@ class _ReceivableFormScreenState extends ConsumerState<ReceivableFormScreen> {
         description: description,
       );
       await repo.insert(newReceivable);
+      if (mounted) ref.invalidate(receivablesListProvider);
       if (email != null && email.isNotEmpty) {
+        await sync.pushBeforeNotify();
         try {
-          await ref.read(receivableNotificationServiceProvider).notify(
+          await notifier.notify(
                 ReceivableNotificationPayload(
                   event: ReceivableNotificationEvent.created,
+                  receivableId: newReceivable.id,
                   recipientEmail: email,
                   debtorName: name,
                   description: description,

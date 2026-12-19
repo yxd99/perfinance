@@ -146,6 +146,17 @@ class SyncService {
     }
   }
 
+  /// Sube lo pendiente antes de pedir un aviso por correo, que el servidor arma
+  /// con los datos de la nube. No lanza ni espera más de [timeout]: si no
+  /// alcanza a subir, el servidor deja el aviso en espera.
+  Future<void> pushBeforeNotify({Duration timeout = const Duration(seconds: 10)}) async {
+    try {
+      await pushPendingIfOnline().timeout(timeout);
+    } catch (e, st) {
+      ErrorReporter.capture(e, st, operation: 'sync.push_before_notify');
+    }
+  }
+
   Future<int> pendingChangesCount() async {
     final db = await _ref.read(databaseProvider.future);
     return countPendingChanges(db);
