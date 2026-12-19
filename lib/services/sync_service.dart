@@ -146,6 +146,24 @@ class SyncService {
     }
   }
 
+  /// Sube lo pendiente antes de pedir un aviso por correo, que el servidor arma
+  /// con los datos de la nube. Devuelve si la deuda [receivableId] y sus cobros
+  /// quedaron subidos; si no, el servidor deja el aviso en espera. No lanza ni
+  /// espera la subida más de [timeout].
+  Future<bool> pushBeforeNotify(String receivableId, {Duration timeout = const Duration(seconds: 10)}) async {
+    try {
+      await pushPendingIfOnline().timeout(timeout);
+    } catch (e, st) {
+      ErrorReporter.capture(e, st, operation: 'sync.push_before_notify');
+    }
+    try {
+      return await isReceivableSynced(await _ref.read(databaseProvider.future), receivableId);
+    } catch (e, st) {
+      ErrorReporter.capture(e, st, operation: 'sync.check_before_notify');
+      return false;
+    }
+  }
+
   Future<int> pendingChangesCount() async {
     final db = await _ref.read(databaseProvider.future);
     return countPendingChanges(db);

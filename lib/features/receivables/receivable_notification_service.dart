@@ -18,11 +18,14 @@ enum NotificationResult {
   /// El servidor envió el correo.
   sent,
 
-  /// El destinatario aún no está aprobado en `email_recipient_allowlist`; el
-  /// servidor registró el intento y no envió nada.
+  /// La dirección aún no está habilitada (`email_addresses`); el servidor guardó
+  /// el aviso y lo envía cuando la habiliten.
   pendingApproval,
 
-  /// La cuenta llegó a su tope mensual de correos (`email_quotas`); no se envió.
+  /// La deuda o el cobro todavía no llega al servidor; el aviso sale cuando llegue.
+  pendingSync,
+
+  /// La cuenta llegó a su tope mensual de correos; no se envió.
   quotaExceeded,
 
   /// No se llamó al servidor (sin email válido o sin Supabase configurado).
@@ -34,6 +37,7 @@ enum NotificationResult {
 String? notificationNotice(NotificationResult result, String email) => switch (result) {
       NotificationResult.sent => 'Le avisamos a $email.',
       NotificationResult.pendingApproval => 'El aviso a $email quedó pendiente de aprobación.',
+      NotificationResult.pendingSync => 'El aviso a $email saldrá cuando se sincronicen tus datos.',
       NotificationResult.quotaExceeded =>
         'Llegaste al límite de correos de este mes; no le enviamos el aviso a $email.',
       NotificationResult.skipped => null,
@@ -46,11 +50,13 @@ class ReceivableNotificationPayload {
     required this.debtorName,
     required this.totalAmount,
     required this.remainingBalance,
+    required this.receivableId,
+    required this.synced,
     this.creditorEmail,
     this.isRegistered = false,
+    this.paymentId,
     this.paymentAmount,
     this.paymentDate,
-    this.receivableId,
     this.description,
   });
 
@@ -67,9 +73,17 @@ class ReceivableNotificationPayload {
   /// When true the email template mentions the debt is visible in the app.
   final bool isRegistered;
 
+  /// El cobro registrado, editado o eliminado. Si todavía no subió, el servidor
+  /// espera a que llegue ese cambio.
+  final String? paymentId;
   final double? paymentAmount;
   final DateTime? paymentDate;
-  final String? receivableId;
+
+  /// El servidor arma el correo con los datos de esta deuda en la base.
+  final String receivableId;
+
+  /// Si la deuda y sus cobros ya subieron (`SyncService.pushBeforeNotify`).
+  final bool synced;
 
   /// Descripción del cobro; el correo la muestra para dar contexto.
   final String? description;
@@ -110,6 +124,8 @@ class ReceivableNotificationService {
 
     Future<FunctionResponse> invokeNotify(String accessToken) {
       final body = <String, dynamic>{
+        // 2 = manda siempre receivableId y entiende pending_sync.
+        'apiVersion': 2,
         'event': _eventWire(payload.event),
         'recipientEmail': payload.recipientEmail.trim(),
         'debtorName': payload.debtorName,
@@ -122,7 +138,9 @@ class ReceivableNotificationService {
         if (payload.paymentAmount != null) 'paymentAmount': payload.paymentAmount,
         if (payload.paymentDate != null)
           'paymentDate': payload.paymentDate!.toIso8601String(),
-        if (payload.receivableId != null) 'receivableId': payload.receivableId,
+        'receivableId': payload.receivableId,
+        'synced': payload.synced,
+        if (payload.paymentId != null) 'paymentId': payload.paymentId,
         if (payload.description?.trim().isNotEmpty ?? false)
           'description': payload.description!.trim(),
       };
@@ -160,6 +178,9 @@ class ReceivableNotificationService {
       }
       if (data is Map && data['status'] == 'pending_approval') {
         return NotificationResult.pendingApproval;
+      }
+      if (data is Map && data['status'] == 'pending_sync') {
+        return NotificationResult.pendingSync;
       }
       if (data is Map && data['status'] == 'quota_exceeded') {
         return NotificationResult.quotaExceeded;

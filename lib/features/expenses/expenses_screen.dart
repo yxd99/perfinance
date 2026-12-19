@@ -404,10 +404,16 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     );
 
     try {
-      await ref.read(expenseExportServiceProvider).sendExpenseExportEmail(window);
+      final result = await ref.read(expenseExportServiceProvider).sendExpenseExportEmail(window);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Te enviamos el archivo por correo.')),
+        SnackBar(
+          content: Text(
+            result == ExpenseExportResult.sent
+                ? 'Te enviamos el archivo por correo.'
+                : 'Tu correo todavía no está habilitado. Te enviaremos el archivo cuando lo esté.',
+          ),
+        ),
       );
     } catch (e) {
       if (!context.mounted) return;

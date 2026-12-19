@@ -27,3 +27,13 @@ Future<int> countPendingChanges(DatabaseExecutor db) async {
   }
   return total;
 }
+
+/// True si la deuda [receivableId] y todos sus cobros ya subieron a Supabase.
+Future<bool> isReceivableSynced(DatabaseExecutor db, String receivableId) async {
+  final rows = await db.rawQuery(
+    'SELECT (SELECT COUNT(*) FROM $tableReceivables WHERE id = ? AND $columnSyncStatus != ?) + '
+    '(SELECT COUNT(*) FROM $tableReceivablePayments WHERE receivable_id = ? AND $columnSyncStatus != ?) AS n',
+    [receivableId, 'synced', receivableId, 'synced'],
+  );
+  return rows.first['n'] == 0;
+}

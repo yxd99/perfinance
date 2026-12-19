@@ -4,6 +4,7 @@ import 'package:perfinance/core/config/supabase_config.dart';
 import 'package:perfinance/core/observability/error_reporter.dart';
 import 'package:perfinance/core/router/app_router.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
+import 'package:perfinance/services/app_activity.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() async {
@@ -29,6 +30,10 @@ void main() async {
     auth.onAuthStateChange.listen((state) {
       final user = state.session?.user;
       ErrorReporter.setUser(id: user?.id, email: user?.email);
+      // Al abrir la app con sesión y al iniciar sesión.
+      if (state.event == AuthChangeEvent.initialSession || state.event == AuthChangeEvent.signedIn) {
+        reportAppActivity();
+      }
     });
     runApp(
       ProviderScope(
@@ -39,11 +44,30 @@ void main() async {
   });
 }
 
-class PerfinanceApp extends ConsumerWidget {
+class PerfinanceApp extends ConsumerStatefulWidget {
   const PerfinanceApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PerfinanceApp> createState() => _PerfinanceAppState();
+}
+
+class _PerfinanceAppState extends ConsumerState<PerfinanceApp> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: reportAppActivity);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'Perfinance',
       debugShowCheckedModeBanner: false,

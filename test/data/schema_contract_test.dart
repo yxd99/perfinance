@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -11,70 +12,20 @@ import 'package:perfinance/data/models/min_payment_config.dart';
 import 'package:perfinance/data/models/payment_method.dart';
 import 'package:perfinance/data/models/receivable.dart';
 import 'package:perfinance/data/models/receivable_payment.dart';
+import 'package:perfinance/services/pending_changes.dart';
 
-/// Columnas por tabla según las migraciones de Supabase versionadas en el repo.
-Map<String, Set<String>> parseColumns(String sql) {
-  const constraintKeywords = {'PRIMARY', 'UNIQUE', 'CHECK', 'FOREIGN', 'CONSTRAINT'};
-  final columns = <String, Set<String>>{};
+/// Columnas de Supabase por tabla. Lo genera `scripts/export-app-schema.sh` de
+/// `perfinance-supabase`, donde viven las migraciones.
+final _schema = jsonDecode(File('test/fixtures/schema.json').readAsStringSync()) as Map<String, dynamic>;
 
-  final create = RegExp(
-    r'CREATE TABLE (?:IF NOT EXISTS )?(?:public\.)?(\w+)\s*\((.*?)\n\);',
-    caseSensitive: false,
-    dotAll: true,
-  );
-  for (final m in create.allMatches(sql)) {
-    final table = columns.putIfAbsent(m.group(1)!, () => {});
-    for (final raw in m.group(2)!.split('\n')) {
-      final line = raw.trim();
-      if (line.isEmpty || line.startsWith('--')) continue;
-      final first = line.split(RegExp(r'\s+')).first;
-      if (constraintKeywords.contains(first.toUpperCase())) continue;
-      table.add(first);
-    }
-  }
+Map<String, Set<String>> _remoteColumns() => (_schema['tables'] as Map<String, dynamic>)
+    .map((table, columns) => MapEntry(table, (columns as List).cast<String>().toSet()));
 
-  final alter = RegExp(
-    r'ALTER TABLE (?:IF EXISTS )?(?:public\.)?(\w+)(.*?);',
-    caseSensitive: false,
-    dotAll: true,
-  );
-  final addColumn = RegExp(r'ADD COLUMN (?:IF NOT EXISTS )?(\w+)', caseSensitive: false);
-  for (final m in alter.allMatches(sql)) {
-    final table = columns.putIfAbsent(m.group(1)!, () => {});
-    for (final c in addColumn.allMatches(m.group(2)!)) {
-      table.add(c.group(1)!);
-    }
-  }
-  return columns;
-}
-
-Map<String, Set<String>> _migrationColumns() {
-  final files = Directory('supabase/migrations')
-      .listSync()
-      .whereType<File>()
-      .where((f) => f.path.endsWith('.sql'))
-      .toList()
-    ..sort((a, b) => a.path.compareTo(b.path));
-  return parseColumns(files.map((f) => f.readAsStringSync()).join('\n'));
-}
+/// Migraciones del otro repo, si está en esta máquina. En CI no está.
+final _migrations =
+    Directory('${Platform.environment['PERFINANCE_SUPABASE_DIR'] ?? '../perfinance-supabase'}/supabase/migrations');
 
 void main() {
-  test('parseColumns lee CREATE TABLE y ADD COLUMN', () {
-    final columns = parseColumns('''
-CREATE TABLE IF NOT EXISTS things (
-  id UUID PRIMARY KEY,
-  -- comment
-  name TEXT NOT NULL,
-  UNIQUE (name)
-);
-ALTER TABLE things
-  ADD COLUMN IF NOT EXISTS color TEXT,
-  ADD COLUMN size INTEGER;
-''');
-
-    expect(columns['things'], {'id', 'name', 'color', 'size'});
-  });
-
   // Lo que el push envía a Supabase: toJson() menos sync_status (solo local).
   final date = DateTime(2026, 1, 1);
   final pushed = <String, Map<String, dynamic>>{
@@ -129,8 +80,32 @@ ALTER TABLE things
     ).toJson(),
   };
 
-  group('cada columna que el push envía existe en una migración de Supabase', () {
-    final remote = _migrationColumns();
+  test(
+    'schema.json corresponde a la última migración de la app',
+    () {
+      // Las *_admin_* no cambian las tablas que sincroniza la app.
+      final names = _migrations
+          .listSync()
+          .map((f) => f.uri.pathSegments.last)
+          .where((n) => n.endsWith('.sql') && !n.contains('_admin_'))
+          .toList()
+        ..sort();
+      expect(
+        _schema['lastMigration'],
+        names.last.split('_').first,
+        reason: 'Regenera test/fixtures/schema.json con scripts/export-app-schema.sh de perfinance-supabase',
+      );
+    },
+    skip: _migrations.existsSync() ? false : 'perfinance-supabase no está en esta máquina',
+  );
+
+  test('schema.json tiene todas las tablas que se suben', () {
+    expect(_remoteColumns().keys.toSet(), pushedTables.toSet());
+    expect(pushed.keys.toSet(), pushedTables.toSet());
+  });
+
+  group('cada columna que el push envía existe en Supabase', () {
+    final remote = _remoteColumns();
     pushed.forEach((table, json) {
       test(table, () {
         final sent = json.keys.toSet()..remove('sync_status');
@@ -139,7 +114,7 @@ ALTER TABLE things
         expect(
           missing,
           isEmpty,
-          reason: 'Falta una migración en supabase/migrations que cree: $table.$missing',
+          reason: 'schema.json no tiene $table.$missing: crea la migración en perfinance-supabase y regenera el archivo',
         );
       });
     });

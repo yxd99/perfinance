@@ -76,6 +76,8 @@ void main() {
     ReceivableNotificationEvent event = ReceivableNotificationEvent.created,
     String recipientEmail = 'debtor@example.com',
     String creditorEmail = 'creditor@example.com',
+    bool synced = true,
+    String? paymentId,
     double? paymentAmount,
     DateTime? paymentDate,
     bool isRegistered = false,
@@ -85,10 +87,13 @@ void main() {
         event: event,
         recipientEmail: recipientEmail,
         creditorEmail: creditorEmail,
+        receivableId: 'receivable-1',
         debtorName: 'Juan Pérez',
         description: description,
         totalAmount: 400000,
         remainingBalance: 300000,
+        synced: synced,
+        paymentId: paymentId,
         paymentAmount: paymentAmount,
         paymentDate: paymentDate,
         isRegistered: isRegistered,
@@ -150,6 +155,8 @@ void main() {
     test('includes recipientEmail, debtorName, totalAmount, remainingBalance', () async {
       await service.notify(payload());
       final body = sentBody();
+      expect(body['apiVersion'], 2);
+      expect(body['receivableId'], 'receivable-1');
       expect(body['recipientEmail'], 'debtor@example.com');
       expect(body['debtorName'], 'Juan Pérez');
       expect(body['totalAmount'], 400000);
@@ -159,6 +166,22 @@ void main() {
     test('does not include paymentAmount when null', () async {
       await service.notify(payload());
       expect(sentBody().containsKey('paymentAmount'), isFalse);
+    });
+  });
+
+  group('sync state', () {
+    test('sends whether the debt is already in the cloud', () async {
+      await service.notify(payload());
+      expect(sentBody()['synced'], isTrue);
+      await service.notify(payload(synced: false));
+      expect(sentBody()['synced'], isFalse);
+    });
+
+    test('sends paymentId only for payment events', () async {
+      await service.notify(payload());
+      expect(sentBody().containsKey('paymentId'), isFalse);
+      await service.notify(payload(event: ReceivableNotificationEvent.paymentDeleted, paymentId: 'payment-1'));
+      expect(sentBody()['paymentId'], 'payment-1');
     });
   });
 
@@ -218,6 +241,11 @@ void main() {
       expect(await service.notify(payload()), NotificationResult.pendingApproval);
     });
 
+    test('returns pendingSync when the server is still waiting for the data', () async {
+      fakeFunctions.responseData = {'ok': true, 'sent': false, 'status': 'pending_sync'};
+      expect(await service.notify(payload()), NotificationResult.pendingSync);
+    });
+
     test('notificationNotice tells the user what happened with the email', () {
       expect(notificationNotice(NotificationResult.sent, 'ana@gmail.com'), 'Le avisamos a ana@gmail.com.');
       expect(
@@ -227,6 +255,10 @@ void main() {
       expect(
         notificationNotice(NotificationResult.quotaExceeded, 'ana@gmail.com'),
         'Llegaste al límite de correos de este mes; no le enviamos el aviso a ana@gmail.com.',
+      );
+      expect(
+        notificationNotice(NotificationResult.pendingSync, 'ana@gmail.com'),
+        'El aviso a ana@gmail.com saldrá cuando se sincronicen tus datos.',
       );
       expect(notificationNotice(NotificationResult.skipped, 'ana@gmail.com'), isNull);
     });

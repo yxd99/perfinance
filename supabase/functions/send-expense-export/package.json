@@ -1,8 +1,0 @@
-{
-  "name": "send-expense-export",
-  "private": true,
-  "dependencies": {
-    "@supabase/supabase-js": "2.49.1",
-    "xlsx-js-style": "1.2.0"
-  }
-}

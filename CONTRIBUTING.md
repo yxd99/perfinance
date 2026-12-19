@@ -27,7 +27,7 @@ las contribuciones son bienvenidas dentro del alcance del proyecto.
 
 Toda columna o tabla sincronizada necesita, en el mismo PR:
 
-1. Migración nueva `supabase/migrations/NNN_descripcion.sql`.
+1. Migración nueva en `perfinance-supabase`, el repo del esquema y las Edge Functions, y `test/fixtures/schema.json` regenerado con su script. Si no tienes acceso, describe el cambio de esquema en el PR.
 2. `appSchemaVersion` subido, con el cambio en `upgradeAppSchema` **y** `createAppSchema`.
 3. Modelo, repositorio y mapeo del pull en `sync_service.dart` actualizados.
 4. `test/data/schema_contract_test.dart` en verde.
