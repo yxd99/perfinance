@@ -83,7 +83,7 @@ void main() {
   test(
     'schema.json corresponde a la última migración de la app',
     () {
-      // Las del panel (NNN_admin_*) no cambian las tablas que sincroniza la app.
+      // Las *_admin_* no cambian las tablas que sincroniza la app.
       final names = _migrations
           .listSync()
           .map((f) => f.uri.pathSegments.last)

@@ -22,7 +22,7 @@ Regla central: **toda lectura y escritura de la app va contra SQLite local**. Su
 - `lib/data/repositories/` — único acceso a SQLite. Cada fila lleva `sync_status`: `synced | pending_insert | pending_update | pending_delete`.
 - `lib/services/sync_service.dart` — sincronización con Supabase.
 - `lib/features/` — pantallas y providers (Riverpod, `FutureProvider` + repositorio, sin notifiers).
-- Supabase (migraciones, RLS, edge functions y sus pruebas) vive en otro repo, `perfinance-supabase`, compartido con el panel `perfinance-admin`. Aquí solo queda `test/fixtures/schema.json`, la copia de las columnas que la app sube.
+- Supabase (migraciones, RLS, edge functions y sus pruebas) vive en otro repo, `perfinance-supabase`, que es privado. Aquí solo queda `test/fixtures/schema.json`, la copia de las columnas que la app sube.
 
 Los saldos (deuda de tarjeta, pagado de una deuda) se calculan en local sobre **todo el historial**. No recortar los datos locales por fecha.
 
@@ -38,7 +38,7 @@ Los saldos (deuda de tarjeta, pagado de una deuda) se calculan en local sobre **
 
 El esquema local y el de Supabase se desfasaron dos veces y causaron pérdida de datos. Para cualquier columna o tabla nueva que se sincronice:
 
-1. Migración en `perfinance-supabase` (`NNN_<nombre>.sql`; `NNN_admin_*` es del panel). Ese repo es el único que aplica migraciones y despliega funciones. Nunca SQL a mano desde el dashboard.
+1. Migración en `perfinance-supabase` (`NNN_<nombre>.sql`). Ese repo es el único que aplica migraciones y despliega funciones. Nunca SQL a mano desde el dashboard.
 2. SQLite: subir `appSchemaVersion`, agregar el cambio en `upgradeAppSchema` **y** en `createAppSchema`.
 3. Modelo (`toJson`/`fromJson`), repositorio (`insert`, `update`, `upsertFromRemote`, mapeo de fila) y el mapeo del pull en `sync_service.dart`.
 4. Regenerar `test/fixtures/schema.json` con `scripts/export-app-schema.sh` de `perfinance-supabase`. `test/data/schema_contract_test.dart` debe pasar: falla si un modelo envía una columna que ese archivo no tiene y, si el otro repo está en la máquina (`../perfinance-supabase` o `PERFINANCE_SUPABASE_DIR`), también si el archivo quedó viejo.
