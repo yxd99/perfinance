@@ -177,11 +177,13 @@ class _RegisterPaymentSheetState extends ConsumerState<_RegisterPaymentSheet> {
             updatedPayments.fold(0.0, (s, p) => s + p.amount);
         if (widget.receivable.debtorEmail != null) {
           if (mounted) ref.invalidate(receivablesListProvider);
-          await sync.pushBeforeNotify();
+          final synced = await sync.pushBeforeNotify(widget.receivable.id);
           try {
             notifResult = await notifService.notify(ReceivableNotificationPayload(
               event: ReceivableNotificationEvent.paymentEdited,
               receivableId: widget.receivable.id,
+              synced: synced,
+              paymentId: existing.id,
               recipientEmail: widget.receivable.debtorEmail!,
               debtorName: widget.receivable.debtorName,
               description: widget.receivable.description,
@@ -214,11 +216,13 @@ class _RegisterPaymentSheetState extends ConsumerState<_RegisterPaymentSheet> {
             updatedPayments.fold(0.0, (s, p) => s + p.amount);
         if (widget.receivable.debtorEmail != null) {
           if (mounted) ref.invalidate(receivablesListProvider);
-          await sync.pushBeforeNotify();
+          final synced = await sync.pushBeforeNotify(widget.receivable.id);
           try {
             notifResult = await notifService.notify(ReceivableNotificationPayload(
               event: ReceivableNotificationEvent.paymentRecorded,
               receivableId: widget.receivable.id,
+              synced: synced,
+              paymentId: newPayment.id,
               recipientEmail: widget.receivable.debtorEmail!,
               debtorName: widget.receivable.debtorName,
               description: widget.receivable.description,

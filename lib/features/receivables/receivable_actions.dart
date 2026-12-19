@@ -74,16 +74,15 @@ Future<bool> confirmAndSettleInFull(BuildContext context, Receivable receivable,
   );
   if (ok != true) return false;
 
+  final payment = ReceivablePayment(
+    id: const Uuid().v4(),
+    receivableId: receivable.id,
+    amount: remaining,
+    date: DateTime.now(),
+  );
   try {
     if (remaining > 0) {
-      await container.read(receivablePaymentRepositoryProvider).insert(
-            ReceivablePayment(
-              id: const Uuid().v4(),
-              receivableId: receivable.id,
-              amount: remaining,
-              date: DateTime.now(),
-            ),
-          );
+      await container.read(receivablePaymentRepositoryProvider).insert(payment);
     } else {
       await container.read(receivableRepositoryProvider).settle(receivable.id);
     }
@@ -95,19 +94,21 @@ Future<bool> confirmAndSettleInFull(BuildContext context, Receivable receivable,
 
   final email = receivable.debtorEmail;
   if (remaining > 0 && email != null) {
-    await container.read(syncServiceProvider).pushBeforeNotify();
+    final synced = await container.read(syncServiceProvider).pushBeforeNotify(receivable.id);
     try {
       await container.read(receivableNotificationServiceProvider).notify(
             ReceivableNotificationPayload(
               event: ReceivableNotificationEvent.paymentRecorded,
               receivableId: receivable.id,
+              synced: synced,
+              paymentId: payment.id,
               recipientEmail: email,
               debtorName: receivable.debtorName,
               description: receivable.description,
               totalAmount: receivable.totalAmount,
               remainingBalance: 0,
               paymentAmount: remaining,
-              paymentDate: DateTime.now(),
+              paymentDate: payment.date,
               creditorEmail: Supabase.instance.client.auth.currentUser?.email,
             ),
           );

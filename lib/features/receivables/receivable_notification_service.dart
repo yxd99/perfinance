@@ -51,8 +51,10 @@ class ReceivableNotificationPayload {
     required this.totalAmount,
     required this.remainingBalance,
     required this.receivableId,
+    required this.synced,
     this.creditorEmail,
     this.isRegistered = false,
+    this.paymentId,
     this.paymentAmount,
     this.paymentDate,
     this.description,
@@ -71,11 +73,17 @@ class ReceivableNotificationPayload {
   /// When true the email template mentions the debt is visible in the app.
   final bool isRegistered;
 
+  /// El cobro registrado, editado o eliminado. Si todavía no subió, el servidor
+  /// espera a que llegue ese cambio.
+  final String? paymentId;
   final double? paymentAmount;
   final DateTime? paymentDate;
 
   /// El servidor arma el correo con los datos de esta deuda en la base.
   final String receivableId;
+
+  /// Si la deuda y sus cobros ya subieron (`SyncService.pushBeforeNotify`).
+  final bool synced;
 
   /// Descripción del cobro; el correo la muestra para dar contexto.
   final String? description;
@@ -131,6 +139,8 @@ class ReceivableNotificationService {
         if (payload.paymentDate != null)
           'paymentDate': payload.paymentDate!.toIso8601String(),
         'receivableId': payload.receivableId,
+        'synced': payload.synced,
+        if (payload.paymentId != null) 'paymentId': payload.paymentId,
         if (payload.description?.trim().isNotEmpty ?? false)
           'description': payload.description!.trim(),
       };

@@ -25,10 +25,10 @@ class _FakeRepository implements ReceivableRepository {
 
 /// La subida previa al aviso no termina hasta completar [push].
 class _SlowSyncService implements SyncService {
-  final push = Completer<void>();
+  final push = Completer<bool>();
 
   @override
-  Future<void> pushBeforeNotify({Duration timeout = const Duration(seconds: 10)}) => push.future;
+  Future<bool> pushBeforeNotify(String receivableId, {Duration timeout = const Duration(seconds: 10)}) => push.future;
 
   @override
   Future<void> pushPendingIfOnline() async {}
@@ -88,10 +88,11 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byType(ReceivableFormScreen), findsNothing);
-    sync.push.complete();
+    sync.push.complete(false);
     await tester.pumpAndSettle();
 
     expect(notifier.sent.single.receivableId, repo.inserted.single.id);
+    expect(notifier.sent.single.synced, isFalse);
     expect(tester.takeException(), isNull);
   });
 

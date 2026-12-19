@@ -76,6 +76,8 @@ void main() {
     ReceivableNotificationEvent event = ReceivableNotificationEvent.created,
     String recipientEmail = 'debtor@example.com',
     String creditorEmail = 'creditor@example.com',
+    bool synced = true,
+    String? paymentId,
     double? paymentAmount,
     DateTime? paymentDate,
     bool isRegistered = false,
@@ -90,6 +92,8 @@ void main() {
         description: description,
         totalAmount: 400000,
         remainingBalance: 300000,
+        synced: synced,
+        paymentId: paymentId,
         paymentAmount: paymentAmount,
         paymentDate: paymentDate,
         isRegistered: isRegistered,
@@ -162,6 +166,22 @@ void main() {
     test('does not include paymentAmount when null', () async {
       await service.notify(payload());
       expect(sentBody().containsKey('paymentAmount'), isFalse);
+    });
+  });
+
+  group('sync state', () {
+    test('sends whether the debt is already in the cloud', () async {
+      await service.notify(payload());
+      expect(sentBody()['synced'], isTrue);
+      await service.notify(payload(synced: false));
+      expect(sentBody()['synced'], isFalse);
+    });
+
+    test('sends paymentId only for payment events', () async {
+      await service.notify(payload());
+      expect(sentBody().containsKey('paymentId'), isFalse);
+      await service.notify(payload(event: ReceivableNotificationEvent.paymentDeleted, paymentId: 'payment-1'));
+      expect(sentBody()['paymentId'], 'payment-1');
     });
   });
 

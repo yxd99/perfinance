@@ -341,7 +341,7 @@ class _ReceivableDetailScreenState extends ConsumerState<ReceivableDetailScreen>
     final notifier = ref.read(receivableNotificationServiceProvider);
     setState(() => _sendingReminder = true);
     try {
-      await sync.pushBeforeNotify();
+      final synced = await sync.pushBeforeNotify(_receivable.id);
       final result = await notifier.notify(
             ReceivableNotificationPayload(
               event: ReceivableNotificationEvent.reminder,
@@ -352,6 +352,7 @@ class _ReceivableDetailScreenState extends ConsumerState<ReceivableDetailScreen>
               remainingBalance: remaining,
               creditorEmail: Supabase.instance.client.auth.currentUser?.email,
               receivableId: _receivable.id,
+              synced: synced,
             ),
           );
 
@@ -440,12 +441,14 @@ class _ReceivableDetailScreenState extends ConsumerState<ReceivableDetailScreen>
       final updatedPayments = await payRepo.getByReceivableId(_receivable.id);
       final newRemaining = _receivable.totalAmount - updatedPayments.fold(0.0, (s, pay) => s + pay.amount);
       if (_receivable.debtorEmail != null) {
-        await sync.pushBeforeNotify();
+        final synced = await sync.pushBeforeNotify(_receivable.id);
         try {
           await notifier.notify(
                 ReceivableNotificationPayload(
                   event: ReceivableNotificationEvent.paymentDeleted,
                   receivableId: _receivable.id,
+                  synced: synced,
+                  paymentId: p.id,
                   recipientEmail: _receivable.debtorEmail!,
                   debtorName: _receivable.debtorName,
                   description: _receivable.description,

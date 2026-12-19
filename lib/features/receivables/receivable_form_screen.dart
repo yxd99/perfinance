@@ -166,12 +166,13 @@ class _ReceivableFormScreenState extends ConsumerState<ReceivableFormScreen> {
       await repo.insert(newReceivable);
       if (mounted) ref.invalidate(receivablesListProvider);
       if (email != null && email.isNotEmpty) {
-        await sync.pushBeforeNotify();
+        final synced = await sync.pushBeforeNotify(newReceivable.id);
         try {
           await notifier.notify(
                 ReceivableNotificationPayload(
                   event: ReceivableNotificationEvent.created,
                   receivableId: newReceivable.id,
+                  synced: synced,
                   recipientEmail: email,
                   debtorName: name,
                   description: description,
