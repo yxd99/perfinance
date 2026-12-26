@@ -40,7 +40,7 @@ App only. The migration and the edge function belong to the session `api-keys-su
 | T1 | Alias marker in Egresos | S5, S7 | mobile | none | done | 3362ab8 |
 | T2 | API keys screen: list, create, see the secret once | S1, S2, S3, S5, S7 | mobile | T1 | done | 72d2361 |
 | T3 | Rename, rotate and delete | S2, S3, S4, S7 | mobile | T2 | done | 3444c07 |
-| T4 | Apple Wallet screen links to API keys, docs updated | S1, S5 | mobile | T3 | pending | |
+| T4 | Apple Wallet screen links to API keys, docs updated | S1, S5 | mobile | T3 | done | bf58c93 |
 
 Close: `reviewer` over the whole branch (secret handling, shared contract), `qa` on the finished flow, full `flutter analyze` and `flutter test`.
 
@@ -106,3 +106,4 @@ Migration, then edge function, then app. A push to `main` builds and publishes t
 - L7 (2026-12-25) T1 done (3362ab8). RED observed by the agent; the parent read the diff and ran the 21 focused tests, all passing. `flutter analyze` as reported by the agent: 9 infos in untouched files. Dark mode and large text not checked on a device yet.
 - L8 (2026-12-25) T2 done (72d2361). RED observed by the agent; the parent read the code and ran the focused tests: 54 passing. One correction in review: a secret returned after the sheet or its screen was gone (offline, deep link) was lost; it now always opens. Known limits: a deep link that arrives while the secret screen is open closes it without asking, and a session that expires during creation would show the secret over the login screen. Not run on a device or against the real server.
 - L9 (2026-12-25) T3 done (3444c07). The parent read the code and ran the focused tests: 84 passing. The agent reported the full suite at 734 passing, 1 skipped; its RED was a compile failure (methods undefined), not failing assertions. Accepted differences: standard `AlertDialog` alignment, and an unchanged alias closes the form without a call. Found: the shared Android action sheet (`row_actions_button.dart`) overflows with three actions at 2x text on 360x640; its fix goes in its own commit next to T4. Not run on a device or against the real server.
+- L10 (2026-12-25) T4 done (bf58c93); shared sheet overflow fixed (d004c9d), RED was "A RenderFlex overflowed by 148 pixels". The parent read both diffs and ran the full suite: 742 passing, 1 skipped; `flutter analyze`: 9 infos, none in touched files. After that run the parent removed the large-text workaround from the API keys test and put the SHA-256 statement back in README (migration 029 stores only the hash), then ran the focused tests again. Differences from the boards: the card row keeps its dropdown; the old step 6 is gone. Next: `reviewer` and `qa`. Not run on a device or against the real server.
