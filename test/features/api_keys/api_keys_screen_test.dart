@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
+import 'package:perfinance/core/widgets/row_actions_button.dart';
 import 'package:perfinance/features/api_keys/api_keys_screen.dart';
 import 'package:perfinance/features/api_keys/api_keys_service.dart';
 import 'package:perfinance/services/connectivity_sync.dart';
@@ -63,6 +64,50 @@ List<String> _clipboard(WidgetTester tester) {
   });
   addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
   return copied;
+}
+
+Future<void> _action(WidgetTester tester, String alias, String action) async {
+  final button = find.byWidgetPredicate((w) => w is RowActionsButton && w.title == alias);
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(action));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _goOffline(WidgetTester tester, GoRouter router) async {
+  _online = false;
+  ProviderScope.containerOf(tester.element(find.byType(ApiKeysScreen))).invalidate(isOnlineProvider);
+  await tester.pump();
+  await tester.pump();
+  expect(find.text('Sin conexión'), findsOneWidget);
+}
+
+/// Lo que hace un deep link: reemplaza la ruta y se lleva lo que tenía encima.
+Future<void> _goElsewhere(WidgetTester tester, GoRouter router) async {
+  router.go('/other');
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+  expect(find.byType(ApiKeysScreen), findsNothing);
+}
+
+Future<GoRouter> _pumpRouter(WidgetTester tester, FakeApiKeysService service) async {
+  final router = GoRouter(routes: [
+    GoRoute(path: '/', builder: (_, __) => const ApiKeysScreen()),
+    GoRoute(path: '/other', builder: (_, __) => const Scaffold(body: Text('otra'))),
+  ]);
+  addTearDown(router.dispose);
+  await tester.pumpWidget(ProviderScope(
+    overrides: [
+      apiKeysServiceProvider.overrideWithValue(service),
+      isOnlineProvider.overrideWith((ref) async => _online),
+      connectivityStatusProvider.overrideWith((ref) => const Stream<List<ConnectivityResult>>.empty()),
+    ],
+    child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+  ));
+  await tester.pumpAndSettle();
+  return router;
 }
 
 void main() {
@@ -264,23 +309,7 @@ void main() {
   group('la pantalla cambia mientras crea', () {
     const unseen = 'La API key CASA quedó creada, pero no pudimos mostrártela. Rótala para obtener una nueva.';
 
-    Future<void> goOffline(WidgetTester tester, GoRouter router) async {
-      _online = false;
-      ProviderScope.containerOf(tester.element(find.byType(ApiKeysScreen))).invalidate(isOnlineProvider);
-      await tester.pump();
-      await tester.pump();
-      expect(find.text('Sin conexión'), findsOneWidget);
-    }
-
-    // Lo que hace un deep link: reemplaza la ruta y se lleva la hoja.
-    Future<void> goElsewhere(WidgetTester tester, GoRouter router) async {
-      router.go('/other');
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.byType(BottomSheet), findsNothing);
-    }
-
-    for (final (name, change) in [('pasa a sin conexión', goOffline), ('se va a otra ruta', goElsewhere)]) {
+    for (final (name, change) in [('pasa a sin conexión', _goOffline), ('se va a otra ruta', _goElsewhere)]) {
       for (final lost in [false, true]) {
         testWidgets('si $name, ${lost ? 'avisa que quedó creada' : 'muestra el secreto'}', (tester) async {
           _phone(tester);
@@ -290,20 +319,7 @@ void main() {
               ..createError = const ApiKeyException(ApiKeyError.timeout)
               ..createdBeforeError = true;
           }
-          final router = GoRouter(routes: [
-            GoRoute(path: '/', builder: (_, __) => const ApiKeysScreen()),
-            GoRoute(path: '/other', builder: (_, __) => const Scaffold(body: Text('otra'))),
-          ]);
-          addTearDown(router.dispose);
-          await tester.pumpWidget(ProviderScope(
-            overrides: [
-              apiKeysServiceProvider.overrideWithValue(service),
-              isOnlineProvider.overrideWith((ref) async => _online),
-              connectivityStatusProvider.overrideWith((ref) => const Stream<List<ConnectivityResult>>.empty()),
-            ],
-            child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
-          ));
-          await tester.pumpAndSettle();
+          final router = await _pumpRouter(tester, service);
           await _openForm(tester);
           await tester.enterText(find.byType(TextField), 'casa');
           await tester.pump();
@@ -379,6 +395,293 @@ void main() {
         expect(find.text('API key creada'), findsNothing);
       });
     }
+  });
+
+  group('menú', () {
+    testWidgets('cada API key, también la heredada, ofrece las tres acciones', (tester) async {
+      await _pump(tester, FakeApiKeysService([key('WALLET', legacy: true), key('CASA')]));
+      for (final alias in ['WALLET', 'CASA']) {
+        await tester.tap(find.byWidgetPredicate((w) => w is RowActionsButton && w.title == alias));
+        await tester.pumpAndSettle();
+        for (final action in ['Editar alias', 'Rotar API key', 'Eliminar', 'Cancelar']) {
+          expect(find.text(action), findsOneWidget);
+        }
+        await tester.tap(find.text('Cancelar'));
+        await tester.pumpAndSettle();
+      }
+    });
+  });
+
+  group('editar alias', () {
+    Future<FakeApiKeysService> open(WidgetTester tester) async {
+      _phone(tester);
+      final service = FakeApiKeysService([key('WALLET', id: '1', legacy: true), key('CASA', id: '2')]);
+      await _pump(tester, service);
+      await _action(tester, 'CASA', 'Editar alias');
+      return service;
+    }
+
+    Future<void> save(WidgetTester tester, String alias) async {
+      await tester.enterText(find.byType(TextField), alias);
+      await tester.pump();
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('parte del alias actual, que no cuenta como repetido', (tester) async {
+      await open(tester);
+      expect(find.text('Guardar alias'), findsOneWidget);
+      expect(
+        find.text('Solo cambia en los egresos nuevos. La API key sigue igual: no tienes que actualizar tus atajos.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'CASA');
+      expect(find.text('Ya tienes una API key llamada CASA.'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'wallet');
+      await tester.pump();
+      expect(find.text('Ya tienes una API key llamada WALLET.'), findsOneWidget);
+    });
+
+    testWidgets('cambia solo el alias y recarga la lista', (tester) async {
+      final service = await open(tester);
+      await save(tester, 'servidor casa');
+      expect(service.renameCalls, [('2', 'SERVIDOR CASA')]);
+      expect(service.rotateCalls, isEmpty);
+      expect(service.createCalls, isEmpty);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('SERVIDOR CASA'), findsOneWidget);
+    });
+
+    testWidgets('sin cambios cierra sin llamar al servidor', (tester) async {
+      final service = await open(tester);
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(service.renameCalls, isEmpty);
+      expect(find.byType(BottomSheet), findsNothing);
+    });
+
+    for (final (error, message) in [
+      (ApiKeyError.invalidAlias, 'El alias no es válido. Usa de 1 a 24 caracteres, sin corchetes.'),
+      (ApiKeyError.aliasTaken, 'Ya tienes una API key llamada OTRA.'),
+      (ApiKeyError.unknown, 'No pudimos guardar el alias. Revisa tu conexión e intenta de nuevo.'),
+      (ApiKeyError.timeout, 'No pudimos guardar el alias. Revisa tu conexión e intenta de nuevo.'),
+    ]) {
+      testWidgets('muestra el error del servidor $error', (tester) async {
+        final service = await open(tester);
+        service.actionError = ApiKeyException(error);
+        await save(tester, 'otra');
+        expect(find.text(message), findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
+      });
+    }
+
+    testWidgets('si ya no existe lo dice y recarga la lista', (tester) async {
+      final service = await open(tester);
+      service.actionError = const ApiKeyException(ApiKeyError.keyNotFound);
+      service.keys = [key('WALLET', id: '1')];
+      await save(tester, 'otra');
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Esta API key ya no existe'), findsOneWidget);
+      expect(find.text('Puede que la hayas eliminado desde otro dispositivo. Vamos a actualizar tu lista.'), findsOneWidget);
+      await tester.tap(find.text('Entendido'));
+      await tester.pumpAndSettle();
+      expect(find.text('CASA'), findsNothing);
+    });
+  });
+
+  for (final (action, title, body, confirm, progress, failure) in [
+    (
+      'Rotar API key',
+      '¿Rotar la API key CASA?',
+      'La actual deja de funcionar de inmediato. Los atajos y automatizaciones que la usen no registrarán egresos '
+          'hasta que pegues la nueva. Los egresos ya creados se quedan.',
+      'Rotar',
+      'Rotando…',
+      'No pudimos confirmar la rotación. Intenta de nuevo. Si un atajo deja de funcionar, rota otra vez y pega la nueva.',
+    ),
+    (
+      'Eliminar',
+      '¿Eliminar la API key CASA?',
+      'Deja de funcionar de inmediato. Los atajos y automatizaciones que la usen no registrarán más egresos. '
+          'Los egresos ya creados se quedan.',
+      'Eliminar',
+      'Eliminando…',
+      'No pudimos confirmar que se eliminó. Revisa tu conexión e intenta de nuevo.',
+    ),
+  ]) {
+    group('confirmar «$action»', () {
+      List<String> calls(FakeApiKeysService s) => confirm == 'Rotar' ? s.rotateCalls : s.deleteCalls;
+
+      Future<FakeApiKeysService> open(WidgetTester tester) async {
+        _phone(tester);
+        final service = FakeApiKeysService([key('WALLET', id: '1'), key('CASA', id: '2')]);
+        await _pump(tester, service);
+        await _action(tester, 'CASA', action);
+        return service;
+      }
+
+      testWidgets('pide confirmación y cancelar no hace nada', (tester) async {
+        final service = await open(tester);
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(body), findsOneWidget);
+        await tester.tap(find.text('Cancelar'));
+        await tester.pumpAndSettle();
+        expect(calls(service), isEmpty);
+        expect(find.byType(AlertDialog), findsNothing);
+      });
+
+      testWidgets('un doble toque envía una petición y no se puede cerrar', (tester) async {
+        final service = await open(tester);
+        service.gate = Completer<void>();
+        await tester.tap(find.text(confirm));
+        await tester.tap(find.text(confirm));
+        await tester.pump();
+        expect(find.text(progress), findsOneWidget);
+        expect(find.text('Cancelar'), findsNothing);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(progress), findsOneWidget);
+        expect(calls(service), ['2']);
+        service.gate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+      });
+
+      testWidgets('si falla queda abierto, recarga la lista y deja reintentar', (tester) async {
+        final service = await open(tester);
+        service.actionError = const ApiKeyException(ApiKeyError.timeout);
+        final loads = service.listCalls;
+        await tester.tap(find.text(confirm));
+        await tester.pumpAndSettle();
+        expect(find.text(failure), findsOneWidget);
+        expect(service.listCalls, loads + 1);
+
+        service.actionError = null;
+        await tester.tap(find.text('Reintentar'));
+        await tester.pumpAndSettle();
+        expect(calls(service), ['2', '2']);
+        expect(find.byType(AlertDialog), findsNothing);
+      });
+
+      testWidgets('si ya no existe lo dice y recarga la lista', (tester) async {
+        final service = await open(tester);
+        service.actionError = const ApiKeyException(ApiKeyError.keyNotFound);
+        service.keys = [key('WALLET', id: '1')];
+        await tester.tap(find.text(confirm));
+        await tester.pumpAndSettle();
+        expect(find.text('Esta API key ya no existe'), findsOneWidget);
+        await tester.tap(find.text('Entendido'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('CASA'), findsNothing);
+      });
+    });
+  }
+
+  testWidgets('eliminar quita la API key de la lista', (tester) async {
+    await _pump(tester, FakeApiKeysService([key('WALLET', id: '1'), key('CASA', id: '2')]));
+    await _action(tester, 'CASA', 'Eliminar');
+    await tester.tap(find.text('Eliminar'));
+    await tester.pumpAndSettle();
+    expect(find.text('CASA'), findsNothing);
+    expect(find.text('WALLET'), findsOneWidget);
+  });
+
+  testWidgets('al reintentar la eliminación, «ya no existe» cuenta como eliminada', (tester) async {
+    final service = FakeApiKeysService([key('WALLET', id: '1'), key('CASA', id: '2')])
+      ..actionError = const ApiKeyException(ApiKeyError.timeout);
+    await _pump(tester, service);
+    await _action(tester, 'CASA', 'Eliminar');
+    await tester.tap(find.text('Eliminar'));
+    await tester.pumpAndSettle();
+
+    service.actionError = const ApiKeyException(ApiKeyError.keyNotFound);
+    service.keys = [key('WALLET', id: '1')];
+    // La recarga tras el fallo ya pudo quitar la fila; el diálogo sigue.
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Esta API key ya no existe'), findsNothing);
+    expect(find.text('CASA'), findsNothing);
+  });
+
+  group('secreto de una rotación', () {
+    testWidgets('lo muestra con su propio texto y no deja salir sin preguntar', (tester) async {
+      _phone(tester);
+      final copied = _clipboard(tester);
+      await _pump(tester, FakeApiKeysService([key('CASA', id: '2')]));
+      await _action(tester, 'CASA', 'Rotar API key');
+      await tester.tap(find.text('Rotar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('API key rotada'), findsOneWidget);
+      expect(
+        find.text('La anterior ya no funciona. Pega esta en tus atajos; aparecerá «Sin usar» hasta que uno la use.'),
+        findsOneWidget,
+      );
+      expect(find.text('API KEY DE CASA'), findsOneWidget);
+      expect(find.text(kRotatedSecret), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('¿Salir sin copiar?'), findsOneWidget);
+      await tester.tap(find.text('Seguir aquí'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copiar API key'));
+      await tester.pumpAndSettle();
+      expect(copied, [kRotatedSecret]);
+    });
+
+    for (final (name, change) in [('pasa a sin conexión', _goOffline), ('se va a otra ruta', _goElsewhere)]) {
+      testWidgets('si la pantalla $name mientras rota, igual lo muestra', (tester) async {
+        _phone(tester);
+        final service = FakeApiKeysService([key('CASA', id: '2')])..gate = Completer<void>();
+        final router = await _pumpRouter(tester, service);
+        await _action(tester, 'CASA', 'Rotar API key');
+        await tester.tap(find.text('Rotar'));
+        await tester.pump();
+
+        await change(tester, router);
+        service.gate!.complete();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text(kRotatedSecret), findsOneWidget);
+      });
+    }
+  });
+
+  testWidgets('diálogos con texto grande en 360 px no se desbordan', (tester) async {
+    _phone(tester, width: 360, height: 640);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final service = FakeApiKeysService([key('AUTOMATIZACIÓN DEL BANCO', id: '2')])
+      ..actionError = const ApiKeyException(ApiKeyError.timeout);
+    await _pump(tester, service);
+    // El texto grande se activa con el menú ya cerrado: la hoja de acciones
+    // compartida (RowActionsButton) no se desplaza y se desborda a este tamaño.
+    Future<void> openLarge(String action) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
+      await tester.pumpAndSettle();
+      await _action(tester, 'AUTOMATIZACIÓN DEL BANCO', action);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      await tester.pumpAndSettle();
+    }
+
+    for (final (action, confirm) in [('Rotar API key', 'Rotar'), ('Eliminar', 'Eliminar')]) {
+      await openLarge(action);
+      await tester.ensureVisible(find.text(confirm));
+      await tester.tap(find.text(confirm));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Cancelar'));
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+    }
+    await openLarge('Editar alias');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('texto grande en 360 px no se desborda', (tester) async {

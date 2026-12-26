@@ -102,6 +102,54 @@ void main() {
     }
   });
 
+  test('rename envía id y alias y devuelve el alias del servidor', () async {
+    final alias = await service(() => {'id': '1', 'alias': 'CASA DOS'}).rename('1', 'casa dos');
+    expect(calls.single.$1, 'rename_api_key');
+    expect(calls.single.$2, {'p_id': '1', 'p_alias': 'casa dos'});
+    expect(alias, 'CASA DOS');
+  });
+
+  test('rotate envía id y desfase horario y devuelve el secreto', () async {
+    final secret = await service(() => [
+          {'id': '1', 'secret': kSecret, 'secret_hint': 'c3d4', 'rotated_at': '2026-12-25T10:00:00Z'}
+        ]).rotate('1');
+    expect(calls.single.$1, 'rotate_api_key');
+    expect(calls.single.$2, {'p_id': '1', 'p_utc_offset_minutes': DateTime.now().timeZoneOffset.inMinutes});
+    expect(secret, kSecret);
+  });
+
+  test('delete envía el id y no espera respuesta', () async {
+    await service(() => null).delete('1');
+    expect(calls.single.$1, 'delete_api_key');
+    expect(calls.single.$2, {'p_id': '1'});
+  });
+
+  for (final (name, call) in <(String, Future<Object?> Function(ApiKeysService))>[
+    ('rename', (s) => s.rename('1', 'CASA')),
+    ('rotate', (s) => s.rotate('1')),
+    ('delete', (s) => s.delete('1')),
+  ]) {
+    test('$name traduce el código y no arrastra el cuerpo del error', () async {
+      final s = service(() => throw PostgrestException(message: 'key_not_found', details: kSecret));
+      try {
+        await call(s);
+        fail('debió fallar');
+      } on ApiKeyException catch (e) {
+        expect(e.error, ApiKeyError.keyNotFound);
+        expect(e.toString(), isNot(contains(kSecret)));
+      }
+    });
+  }
+
+  test('una rotación ilegible no arrastra el secreto', () async {
+    try {
+      await service(() => {'secret': kSecret.codeUnits}).rotate('1');
+      fail('debió fallar');
+    } on ApiKeyException catch (e) {
+      expect(e.toString(), isNot(contains(kSecret)));
+    }
+  });
+
   testWidgets('cada llamada se corta a los 10 segundos', (tester) async {
     final s = SupabaseApiKeysService((fn, {params}) => Completer<Object?>().future);
     final errors = <Object>[];

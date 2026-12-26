@@ -7,6 +7,7 @@ import 'package:perfinance/core/observability/error_reporter.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
 import 'package:perfinance/features/api_keys/api_key.dart';
 import 'package:perfinance/features/api_keys/api_key_formatting.dart';
+import 'package:perfinance/features/api_keys/api_key_action_dialogs.dart';
 import 'package:perfinance/features/api_keys/api_key_secret_screen.dart';
 import 'package:perfinance/features/api_keys/api_keys_service.dart';
 import 'package:perfinance/features/expenses/widgets/account_note_chip.dart';
@@ -14,25 +15,28 @@ import 'package:perfinance/features/expenses/widgets/account_note_chip.dart';
 /// La hoja entrega ella misma el resultado: la pantalla que la abrió puede
 /// haber desaparecido (sin conexión, deep link) antes de que responda el
 /// servidor.
-Future<void> showCreateApiKeySheet(BuildContext context) => showModalBottomSheet<void>(
+/// Con [editing] el formulario solo cambia el alias de esa API key.
+Future<void> showApiKeyFormSheet(BuildContext context, {ApiKey? editing}) => showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       // El asa va dentro del contenido para poder bloquear el arrastre al crear.
       showDragHandle: false,
-      builder: (_) => const _CreateApiKeySheet(),
+      builder: (_) => _ApiKeyFormSheet(editing: editing),
     );
 
-class _CreateApiKeySheet extends ConsumerStatefulWidget {
-  const _CreateApiKeySheet();
+class _ApiKeyFormSheet extends ConsumerStatefulWidget {
+  const _ApiKeyFormSheet({this.editing});
+
+  final ApiKey? editing;
 
   @override
-  ConsumerState<_CreateApiKeySheet> createState() => _CreateApiKeySheetState();
+  ConsumerState<_ApiKeyFormSheet> createState() => _ApiKeyFormSheetState();
 }
 
-class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
-  final _controller = TextEditingController();
+class _ApiKeyFormSheetState extends ConsumerState<_ApiKeyFormSheet> {
+  late final _controller = TextEditingController(text: widget.editing?.alias);
   bool _busy = false;
   bool _attempted = false;
   String? _fieldError;
@@ -46,7 +50,7 @@ class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
 
   List<ApiKey> get _keys => ref.read(apiKeysProvider).valueOrNull ?? const [];
 
-  String? _validate() => validateAlias(_controller.text, existing: _keys.map((k) => k.alias));
+  String? _validate() => validateAlias(_controller.text, existing: _keys.where((k) => k.id != widget.editing?.id).map((k) => k.alias));
 
   Future<void> _submit() async {
     if (_busy) return;
@@ -55,6 +59,11 @@ class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
       return;
     }
     final alias = normalizeAlias(_controller.text);
+    final editing = widget.editing;
+    if (editing != null && alias == editing.alias) {
+      Navigator.of(context).pop();
+      return;
+    }
     final knownIds = {for (final k in _keys) k.id};
     // Se toman antes de esperar: si la hoja se cierra mientras tanto, el
     // secreto o el aviso igual tienen que aparecer.
@@ -72,13 +81,23 @@ class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
       _bannerError = null;
     });
 
-    final NewApiKey key;
+    NewApiKey? created;
     try {
-      key = await service.create(alias);
+      if (editing == null) {
+        created = await service.create(alias);
+      } else {
+        await service.rename(editing.id, alias);
+      }
     } on ApiKeyException catch (e, st) {
       String? field;
       String? banner;
-      final lostResponse = e.error == ApiKeyError.timeout || e.error == ApiKeyError.unknown;
+      if (editing != null && e.error == ApiKeyError.keyNotFound) {
+        providers.invalidate(apiKeysProvider);
+        close();
+        if (navigator.mounted) unawaited(showKeyNotFoundDialog(navigator));
+        return;
+      }
+      final lostResponse = editing == null && (e.error == ApiKeyError.timeout || e.error == ApiKeyError.unknown);
       switch (e.error) {
         case ApiKeyError.invalidAlias:
           field = 'El alias no es válido. Usa de 1 a $kMaxAliasLength caracteres, sin corchetes.';
@@ -87,8 +106,10 @@ class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
         case ApiKeyError.keyLimitReached:
           banner = 'Llegaste al máximo de $kMaxApiKeys API keys. Elimina una para crear otra.';
         case ApiKeyError.keyNotFound || ApiKeyError.invalidUtcOffset || ApiKeyError.timeout || ApiKeyError.unknown:
-          banner = 'No pudimos crear la API key. Revisa tu conexión e intenta de nuevo.';
-          ErrorReporter.capture(e, st, operation: 'api_keys.create');
+          banner = editing == null
+              ? 'No pudimos crear la API key. Revisa tu conexión e intenta de nuevo.'
+              : 'No pudimos guardar el alias. Revisa tu conexión e intenta de nuevo.';
+          ErrorReporter.capture(e, st, operation: editing == null ? 'api_keys.create' : 'api_keys.rename');
       }
       // Sin respuesta, la API key pudo quedar creada: la lista lo dice.
       final unseen = lostResponse && await _wasCreated(service, alias, knownIds);
@@ -115,7 +136,9 @@ class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
 
     providers.invalidate(apiKeysProvider);
     close();
-    if (navigator.mounted) unawaited(showApiKeySecret(navigator, alias: key.alias, secret: key.secret));
+    if (created != null && navigator.mounted) {
+      unawaited(showApiKeySecret(navigator, alias: created.alias, secret: created.secret));
+    }
   }
 
   Future<bool> _wasCreated(ApiKeysService service, String alias, Set<String> knownIds) async {
@@ -162,7 +185,7 @@ class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
         ),
         Semantics(
           header: true,
-          child: Text('Nueva API key', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: c.ink)),
+          child: Text(widget.editing == null ? 'Nueva API key' : 'Editar alias', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: c.ink)),
         ),
         const SizedBox(height: 16),
         Text('Alias', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink)),
@@ -229,6 +252,13 @@ class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
         ),
         const SizedBox(height: 8),
         _Preview(alias: localError == null ? alias : 'ALIAS'),
+        if (widget.editing != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Solo cambia en los egresos nuevos. La API key sigue igual: no tienes que actualizar tus atajos.',
+            style: TextStyle(fontSize: 13, height: 1.4, color: c.textMuted),
+          ),
+        ],
         const SizedBox(height: 20),
         if (_bannerError != null) ...[
           Semantics(
@@ -252,15 +282,15 @@ class _CreateApiKeySheetState extends ConsumerState<_CreateApiKeySheet> {
             disabledForegroundColor: c.textMuted,
           ),
           child: _busy
-              ? const Row(
+              ? Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    SizedBox(width: 18, height: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2)),
-                    SizedBox(width: 10),
-                    Text('Creando…'),
+                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2)),
+                    const SizedBox(width: 10),
+                    Text(widget.editing == null ? 'Creando…' : 'Guardar alias'),
                   ],
                 )
-              : const Text('Crear API key'),
+              : Text(widget.editing == null ? 'Crear API key' : 'Guardar alias'),
         ),
       ],
     );

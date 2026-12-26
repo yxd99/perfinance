@@ -4,13 +4,20 @@ import 'package:flutter/services.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
 
 /// Se abre fuera de go_router para que el secreto no viaje por rutas ni `extra`.
-Future<void> showApiKeySecret(NavigatorState navigator, {required String alias, required String secret}) =>
+Future<void> showApiKeySecret(
+  NavigatorState navigator, {
+  required String alias,
+  required String secret,
+  bool rotated = false,
+}) =>
     navigator.push(
-      MaterialPageRoute<void>(builder: (_) => _ApiKeySecretScreen(alias: alias, secret: secret)),
+      MaterialPageRoute<void>(builder: (_) => _ApiKeySecretScreen(alias: alias, secret: secret, rotated: rotated)),
     );
 
 class _ApiKeySecretScreen extends StatefulWidget {
-  const _ApiKeySecretScreen({required this.alias, required this.secret});
+  const _ApiKeySecretScreen({required this.alias, required this.secret, required this.rotated});
+
+  final bool rotated;
 
   final String alias;
   final String secret;
@@ -78,13 +85,15 @@ class _ApiKeySecretScreenState extends State<_ApiKeySecretScreen> {
                         Semantics(
                           header: true,
                           child: Text(
-                            'API key creada',
+                            widget.rotated ? 'API key rotada' : 'API key creada',
                             style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: c.ink),
                           ),
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Pégala en tu atajo o automatización, después de la palabra Bearer.',
+                          widget.rotated
+                              ? 'La anterior ya no funciona. Pega esta en tus atajos; aparecerá «Sin usar» hasta que uno la use.'
+                              : 'Pégala en tu atajo o automatización, después de la palabra Bearer.',
                           style: TextStyle(fontSize: 15, color: c.textMuted),
                         ),
                         const SizedBox(height: 20),

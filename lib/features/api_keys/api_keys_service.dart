@@ -24,6 +24,14 @@ class ApiKeyException implements Exception {
 abstract class ApiKeysService {
   Future<List<ApiKey>> list();
   Future<NewApiKey> create(String alias);
+
+  /// Devuelve el alias como quedó guardado.
+  Future<String> rename(String id, String alias);
+
+  /// Devuelve el secreto nuevo.
+  Future<String> rotate(String id);
+
+  Future<void> delete(String id);
 }
 
 typedef ApiKeysRpc = Future<Object?> Function(String function, {Map<String, dynamic>? params});
@@ -50,12 +58,33 @@ class SupabaseApiKeysService implements ApiKeysService {
         (data) => [for (final row in data as List) ApiKey.fromJson(row as Map<String, dynamic>)],
       );
 
+  static int get _utcOffset => DateTime.now().timeZoneOffset.inMinutes;
+
+  static Map<String, dynamic> _row(Object? data) => (data is List ? data.single : data) as Map<String, dynamic>;
+
+  @override
+  Future<String> rename(String id, String alias) => _call(
+        'rename_api_key',
+        {'p_id': id, 'p_alias': alias},
+        (data) => _row(data)['alias'] as String,
+      );
+
+  @override
+  Future<String> rotate(String id) => _call(
+        'rotate_api_key',
+        {'p_id': id, 'p_utc_offset_minutes': _utcOffset},
+        (data) => _row(data)['secret'] as String,
+      );
+
+  @override
+  Future<void> delete(String id) => _call('delete_api_key', {'p_id': id}, (_) {});
+
   @override
   Future<NewApiKey> create(String alias) => _call(
         'create_api_key',
-        {'p_alias': alias, 'p_utc_offset_minutes': DateTime.now().timeZoneOffset.inMinutes},
+        {'p_alias': alias, 'p_utc_offset_minutes': _utcOffset},
         (data) {
-          final row = (data is List ? data.single : data) as Map<String, dynamic>;
+          final row = _row(data);
           return NewApiKey(id: row['id'] as String, alias: row['alias'] as String, secret: row['secret'] as String);
         },
       );

@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perfinance/core/config/supabase_config.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
 import 'package:perfinance/core/widgets/inset_add_row.dart';
+import 'package:perfinance/core/widgets/row_actions_button.dart';
 import 'package:perfinance/features/api_keys/api_key.dart';
+import 'package:perfinance/features/api_keys/api_key_action_dialogs.dart';
 import 'package:perfinance/features/api_keys/api_key_formatting.dart';
 import 'package:perfinance/features/api_keys/api_keys_service.dart';
-import 'package:perfinance/features/api_keys/create_api_key_sheet.dart';
+import 'package:perfinance/features/api_keys/api_key_form_sheet.dart';
 import 'package:perfinance/services/connectivity_sync.dart';
 
 const _intro = 'Con una API key, un atajo o una automatización registra egresos sin abrir la app.';
@@ -64,7 +66,7 @@ class _Keys extends ConsumerWidget {
         icon: Icons.key_outlined,
         title: 'Todavía no tienes API keys',
         body: 'Crea una para registrar egresos desde un atajo o una automatización, sin abrir la app.',
-        action: FilledButton(onPressed: () => showCreateApiKeySheet(context), child: const Text('Crear API key')),
+        action: FilledButton(onPressed: () => showApiKeyFormSheet(context), child: const Text('Crear API key')),
       );
     }
     final full = reachedKeyLimit(list);
@@ -76,7 +78,7 @@ class _Keys extends ConsumerWidget {
         const _SectionHeader('Tus API keys'),
         _Group(children: [
           for (final key in list) _KeyRow(apiKey: key, now: now),
-          if (!full) InsetAddRow(label: 'Crear API key', onTap: () => showCreateApiKeySheet(context)),
+          if (!full) InsetAddRow(label: 'Crear API key', onTap: () => showApiKeyFormSheet(context)),
         ]),
         const _SectionHeader('Cómo usarla'),
         const _Group(children: [
@@ -211,7 +213,7 @@ class _KeyRow extends StatelessWidget {
     final c = context.colors;
     final meta = TextStyle(fontSize: 13, color: c.textMuted);
     final hint = keyHintText(apiKey);
-    return MergeSemantics(
+    final info = MergeSemantics(
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 64),
         child: Padding(
@@ -239,6 +241,37 @@ class _KeyRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    // Las acciones se descartan si la fila ya no está al elegirlas.
+    RowAction action(String label, IconData icon, Future<void> Function() run, {bool destructive = false}) =>
+        RowAction(
+          label: label,
+          icon: icon,
+          destructive: destructive,
+          onSelected: () async {
+            if (context.mounted) await run();
+          },
+        );
+    return Row(
+      children: [
+        Expanded(child: info),
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: RowActionsButton(
+            title: apiKey.alias,
+            actions: [
+              action('Editar alias', CupertinoIcons.pencil, () => showApiKeyFormSheet(context, editing: apiKey)),
+              action('Rotar API key', CupertinoIcons.arrow_2_circlepath, () => showRotateApiKeyDialog(context, apiKey)),
+              action(
+                'Eliminar',
+                CupertinoIcons.trash,
+                () => showDeleteApiKeyDialog(context, apiKey),
+                destructive: true,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
