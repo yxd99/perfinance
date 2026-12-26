@@ -13,6 +13,8 @@ class Debt {
   final double totalAmount;
   final int numberOfInstallments;
   final DateTime dueDate;
+  /// Marca de borrado blando (ISO 8601); la fila se conserva para sus pagos.
+  final String? deletedAt;
   final String syncStatus;
   final String? updatedAt;
   final String? createdAt;
@@ -31,6 +33,7 @@ class Debt {
     required this.totalAmount,
     required this.numberOfInstallments,
     required this.dueDate,
+    this.deletedAt,
     this.syncStatus = 'synced',
     this.updatedAt,
     this.createdAt,
@@ -81,6 +84,7 @@ class Debt {
         'total_amount': totalAmount,
         'number_of_installments': numberOfInstallments,
         'due_date': dueDate.toIso8601String(),
+        'deleted_at': deletedAt,
         'sync_status': syncStatus,
         'updated_at': updatedAt,
         'created_at': createdAt,
@@ -95,6 +99,7 @@ class Debt {
       totalAmount: (json['total_amount'] as num).toDouble(),
       numberOfInstallments: json['number_of_installments'] as int,
       dueDate: DateTime.parse(json['due_date'] as String),
+      deletedAt: json['deleted_at'] as String?,
       syncStatus: json['sync_status'] as String? ?? 'synced',
       updatedAt: json['updated_at'] as String?,
       createdAt: json['created_at'] as String?,

@@ -3,7 +3,7 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 const String _dbName = 'perfinance.db';
-const int appSchemaVersion = 16;
+const int appSchemaVersion = 17;
 
 const String tableCreditCards = 'credit_cards';
 const String tablePaymentMethods = 'payment_methods';
@@ -287,6 +287,69 @@ Future<void> upgradeAppSchema(Database db, int oldVersion, int newVersion) async
       );
     }
   }
+  if (oldVersion < 17) {
+    await _upgradeToKeepHistory(db);
+  }
+}
+
+/// v17: cuenta de origen y ajustes en los pagos, y borrado blando de tarjetas,
+/// deudas y deudores para que sus pagos nunca se pierdan.
+Future<void> _upgradeToKeepHistory(dynamic db) async {
+  await _addColumnIfMissing(db, tableCardPayments, 'payment_method_id', 'TEXT');
+  await _addColumnIfMissing(db, tableCardPayments, 'is_adjustment', 'INTEGER NOT NULL DEFAULT 0');
+  await _addColumnIfMissing(db, tableDebtPayments, 'payment_method_id', 'TEXT');
+  final now = DateTime.now().toUtc().toIso8601String();
+  const hiddenByTable = {
+    tableCreditCards: "is_active = 0",
+    tableDebts: "status = 'hidden'",
+    tableReceivables: "status = 'hidden'",
+  };
+  for (final entry in hiddenByTable.entries) {
+    await _addColumnIfMissing(db, entry.key, 'deleted_at', 'TEXT');
+    // Un borrado que aún no había subido pasa a ser blando: si no, el próximo
+    // push borraría el padre y sus pagos.
+    await db.rawUpdate(
+      "UPDATE ${entry.key} SET deleted_at = ?, ${entry.value}, "
+      "$columnSyncStatus = 'pending_update', $columnUpdatedAt = ? "
+      "WHERE $columnSyncStatus = 'pending_delete'",
+      [now, now],
+    );
+  }
+  // La próxima bajada de las tablas cambiadas es completa: trae las columnas
+  // nuevas y evita subir null encima de lo que escribió otro dispositivo.
+  final hasCursors = (await db.rawQuery(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+    [tableSyncCursors],
+  ) as List)
+      .isNotEmpty;
+  if (hasCursors) {
+    await db.delete(
+      tableSyncCursors,
+      where: 'table_name IN (?, ?, ?, ?, ?)',
+      whereArgs: [tableCreditCards, tableDebts, tableReceivables, tableCardPayments, tableDebtPayments],
+    );
+  }
+  await _createKeepHistoryTriggers(db);
+}
+
+/// Candado: un padre con pagos no se puede borrar, así la cascada local de las
+/// claves foráneas nunca llega a ejecutarse.
+Future<void> _createKeepHistoryTriggers(dynamic db) async {
+  const children = [
+    (tableCreditCards, tableCardPayments, 'card_id'),
+    (tableDebts, tableDebtPayments, 'debt_id'),
+    (tableReceivables, tableReceivablePayments, 'receivable_id'),
+  ];
+  for (final (parent, child, key) in children) {
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_keep_history_$parent
+      BEFORE DELETE ON $parent
+      WHEN EXISTS (SELECT 1 FROM $child WHERE $key = OLD.id)
+      BEGIN
+        SELECT RAISE(ABORT, '$parent with payments cannot be deleted');
+      END
+    ''');
+  }
 }
 
 /// Agrega la columna solo si no está: una migración repetida no rompe la base.
@@ -306,6 +369,7 @@ Future<void> createAppSchema(Database db, int version) async {
       management_fee REAL NOT NULL DEFAULT 0,
       is_active INTEGER NOT NULL DEFAULT 1,
       color_slot INTEGER,
+      deleted_at TEXT,
       $columnSyncStatus TEXT NOT NULL DEFAULT 'synced',
       $columnUpdatedAt TEXT,
       created_at TEXT
@@ -343,6 +407,8 @@ Future<void> createAppSchema(Database db, int version) async {
       card_id TEXT NOT NULL REFERENCES $tableCreditCards(id) ON DELETE CASCADE,
       amount REAL NOT NULL,
       date TEXT NOT NULL,
+      payment_method_id TEXT,
+      is_adjustment INTEGER NOT NULL DEFAULT 0,
       $columnSyncStatus TEXT NOT NULL DEFAULT 'synced',
       $columnUpdatedAt TEXT,
       created_at TEXT
@@ -371,6 +437,7 @@ Future<void> createAppSchema(Database db, int version) async {
       number_of_installments INTEGER NOT NULL,
       due_date TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active',
+      deleted_at TEXT,
       $columnSyncStatus TEXT NOT NULL DEFAULT 'synced',
       $columnUpdatedAt TEXT,
       created_at TEXT
@@ -382,6 +449,7 @@ Future<void> createAppSchema(Database db, int version) async {
       debt_id TEXT NOT NULL,
       amount REAL NOT NULL,
       date TEXT NOT NULL,
+      payment_method_id TEXT,
       $columnSyncStatus TEXT NOT NULL DEFAULT 'synced',
       $columnUpdatedAt TEXT,
       created_at TEXT
@@ -417,6 +485,7 @@ Future<void> createAppSchema(Database db, int version) async {
       description TEXT,
       due_date TEXT,
       status TEXT NOT NULL DEFAULT 'active',
+      deleted_at TEXT,
       $columnSyncStatus TEXT NOT NULL DEFAULT 'synced',
       $columnUpdatedAt TEXT,
       created_at TEXT
@@ -480,4 +549,5 @@ Future<void> createAppSchema(Database db, int version) async {
     'CREATE INDEX idx_mirrored_pay_debt ON $tableMirroredDebtPayments(mirrored_debt_id)',
   );
   await db.execute(_createSyncCursors);
+  await _createKeepHistoryTriggers(db);
 }

@@ -38,6 +38,17 @@ class DebtPaymentRepository {
     return (rows.first['total'] as num?)?.toDouble() ?? 0.0;
   }
 
+  /// Todos los pagos del usuario, incluidos los de padres ya borrados.
+  Future<List<DebtPayment>> getAllForUser(String userId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      'SELECT p.* FROM $tableDebtPayments p JOIN $tableDebts o ON o.id = p.debt_id '
+      'WHERE o.user_id = ? AND p.$columnSyncStatus != ? ORDER BY p.date DESC',
+      [userId, 'pending_delete'],
+    );
+    return rows.map(_rowToPayment).toList();
+  }
+
   Future<List<DebtPayment>> getPendingForPush() async {
     final db = await _db;
     final rows = await db.query(
@@ -66,10 +77,22 @@ class DebtPaymentRepository {
         'debt_id': p.debtId,
         'amount': p.amount,
         'date': p.date.toIso8601String(),
+        'payment_method_id': p.paymentMethodId,
         columnSyncStatus: 'pending_insert',
         columnUpdatedAt: now,
         'created_at': now,
       },
+    );
+  }
+
+  /// Cambia el pago y lo deja por subir. Uno nunca subido sigue `pending_insert`.
+  Future<void> update(DebtPayment p) async {
+    final db = await _db;
+    await db.rawUpdate(
+      'UPDATE $tableDebtPayments SET amount = ?, date = ?, payment_method_id = ?, '
+      "$columnSyncStatus = CASE $columnSyncStatus WHEN 'synced' THEN 'pending_update' ELSE $columnSyncStatus END, "
+      '$columnUpdatedAt = ? WHERE id = ?',
+      [p.amount, p.date.toIso8601String(), p.paymentMethodId, DateTime.now().toIso8601String(), p.id],
     );
   }
 
@@ -90,18 +113,19 @@ class DebtPaymentRepository {
       return;
     }
     final now = DateTime.now().toIso8601String();
-    await db.insert(
+    await upsertRowById(
+      db,
       tableDebtPayments,
       {
         'id': p.id,
         'debt_id': p.debtId,
         'amount': p.amount,
         'date': p.date.toIso8601String(),
+        'payment_method_id': p.paymentMethodId,
         columnSyncStatus: 'synced',
         columnUpdatedAt: p.updatedAt ?? now,
         'created_at': p.createdAt ?? now,
       },
-      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
@@ -134,6 +158,7 @@ class DebtPaymentRepository {
       debtId: r['debt_id'] as String,
       amount: (r['amount'] as num).toDouble(),
       date: DateTime.parse(r['date'] as String),
+      paymentMethodId: r['payment_method_id'] as String?,
       syncStatus: r[columnSyncStatus] as String? ?? 'synced',
       updatedAt: r[columnUpdatedAt] as String?,
       createdAt: r['created_at'] as String?,
