@@ -1,4 +1,7 @@
+import 'package:perfinance/data/models/card_payment.dart';
+import 'package:perfinance/data/models/debt_payment.dart';
 import 'package:perfinance/data/models/expense.dart';
+import 'package:perfinance/features/expenses/movement.dart';
 
 /// Lógica pura del primer viewport del Mes: cuánto se gastó, contra qué se compara
 /// y cómo se dice. Sin Flutter ni Riverpod para poder testearla sola.
@@ -30,6 +33,21 @@ class AccountSpend {
   bool get isCreditCard => paymentType == 'credit_card';
 }
 
+/// Plata que salió de una cuenta en el mes; [accountId] null es «Sin cuenta».
+class AccountPaid {
+  const AccountPaid({
+    required this.accountId,
+    required this.total,
+    required this.expenseCount,
+    required this.paymentCount,
+  });
+
+  final String? accountId;
+  final double total;
+  final int expenseCount;
+  final int paymentCount;
+}
+
 /// Resumen del gasto de un mes contra el mes anterior.
 class MonthSpend {
   const MonthSpend({
@@ -43,16 +61,23 @@ class MonthSpend {
     required this.daysInMonth,
     required this.isInProgress,
     required this.byAccount,
+    this.paid = 0,
+    this.cardPurchases = 0,
+    this.cardPayments = 0,
+    this.debtPayments = 0,
+    this.paidByAccount = const [],
   });
 
   /// Primer día del mes resumido.
   final DateTime month;
 
-  /// Todos los egresos con fecha en el mes.
+  /// Gastado: egresos y pagos a deudas con fecha en el mes.
   final double total;
+
+  /// Cantidad de egresos, sin contar pagos.
   final int count;
 
-  /// Egresos del mes hasta [dayOfMonth] inclusive.
+  /// Gastado del mes hasta [dayOfMonth] inclusive.
   final double toSameDay;
 
   /// Todo el mes anterior.
@@ -70,10 +95,28 @@ class MonthSpend {
 
   /// Cuentas con egresos en el mes, de mayor a menor gasto.
   final List<AccountSpend> byAccount;
+
+  /// Pagado: [total] menos [cardPurchases] más [cardPayments].
+  final double paid;
+  final double cardPurchases;
+  final double cardPayments;
+  final double debtPayments;
+
+  /// «Salió de tus cuentas», de mayor a menor y «Sin cuenta» al final.
+  final List<AccountPaid> paidByAccount;
+
+  /// «Con tarjeta de crédito».
+  List<AccountSpend> get byCard => [for (final a in byAccount) if (a.isCreditCard) a];
 }
 
-/// Calcula el gasto del mes de [month] con todos los egresos locales.
-MonthSpend computeMonthSpend(List<Expense> expenses, DateTime month, DateTime today) {
+/// Calcula el mes de [month] con todos los egresos y pagos locales.
+MonthSpend computeMonthSpend(
+  List<Expense> expenses,
+  DateTime month,
+  DateTime today, {
+  List<CardPayment> cardPayments = const [],
+  List<DebtPayment> debtPayments = const [],
+}) {
   final start = DateTime(month.year, month.month, 1);
   final end = DateTime(month.year, month.month + 1, 1);
   final prevStart = DateTime(month.year, month.month - 1, 1);
@@ -94,39 +137,72 @@ MonthSpend computeMonthSpend(List<Expense> expenses, DateTime month, DateTime to
   var toSameDay = 0.0;
   var lastTotal = 0.0;
   var lastToSameDay = 0.0;
-  final totals = <String, double>{};
-  final counts = <String, int>{};
-  final types = <String, String>{};
+  var paid = 0.0;
+  var cardPurchases = 0.0;
+  var cardPaid = 0.0;
+  var debtPaid = 0.0;
+  final totals = <(bool, String), double>{};
+  final counts = <(bool, String), int>{};
+  final outTotals = <String?, double>{};
+  final outExpenses = <String?, int>{};
+  final outPayments = <String?, int>{};
 
-  // «Gastado» es hasta ahora: un egreso con fecha futura no cuenta todavía,
-  // igual que en Egresos con el filtro «Mes».
+  // Los totales son hasta ahora: un movimiento con fecha futura no cuenta
+  // todavía, igual que en Egresos con el filtro «Mes».
   final spentEnd = end.isAfter(today) ? today : end;
-  for (final e in expenses) {
-    final d = e.date;
+  final movements = buildMovements(expenses: expenses, cardPayments: cardPayments, debtPayments: debtPayments);
+  for (final m in movements) {
+    final d = m.date;
     if (!d.isBefore(start) && !d.isAfter(spentEnd) && d.isBefore(end)) {
-      total += e.amount;
-      count++;
-      if (d.isBefore(sameDayEnd)) toSameDay += e.amount;
-      final key = '${e.paymentType}|${e.paymentRef}';
-      totals[key] = (totals[key] ?? 0) + e.amount;
-      counts[key] = (counts[key] ?? 0) + 1;
-      types[key] = e.paymentType;
-    } else if (!d.isBefore(prevStart) && d.isBefore(start)) {
-      lastTotal += e.amount;
-      if (d.isBefore(prevSameDayEnd)) lastToSameDay += e.amount;
+      final isExpense = m.kind == MovementKind.expense;
+      if (m.countsInSpent) {
+        total += m.amount;
+        if (d.isBefore(sameDayEnd)) toSameDay += m.amount;
+      }
+      if (m.countsInPaid) {
+        paid += m.amount;
+        outTotals[m.accountId] = (outTotals[m.accountId] ?? 0) + m.amount;
+        final rows = isExpense ? outExpenses : outPayments;
+        rows[m.accountId] = (rows[m.accountId] ?? 0) + 1;
+      }
+      if (m.onCreditCard) cardPurchases += m.amount;
+      if (m.kind == MovementKind.cardPayment) cardPaid += m.amount;
+      if (m.kind == MovementKind.debtPayment) debtPaid += m.amount;
+      if (isExpense) {
+        count++;
+        final key = (m.onCreditCard, m.accountId!);
+        totals[key] = (totals[key] ?? 0) + m.amount;
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+    } else if (m.countsInSpent && !d.isBefore(prevStart) && d.isBefore(start)) {
+      lastTotal += m.amount;
+      if (d.isBefore(prevSameDayEnd)) lastToSameDay += m.amount;
     }
   }
 
   final byAccount = totals.entries.map((entry) {
-    final type = types[entry.key]!;
+    final (onCard, ref) = entry.key;
     return AccountSpend(
-      paymentType: type,
-      paymentRef: entry.key.substring(type.length + 1),
+      paymentType: onCard ? 'credit_card' : 'payment_method',
+      paymentRef: ref,
       total: entry.value,
       count: counts[entry.key]!,
     );
   }).toList()
     ..sort((a, b) => b.total.compareTo(a.total));
+
+  final paidByAccount = [
+    for (final entry in outTotals.entries)
+      AccountPaid(
+        accountId: entry.key,
+        total: entry.value,
+        expenseCount: outExpenses[entry.key] ?? 0,
+        paymentCount: outPayments[entry.key] ?? 0,
+      ),
+  ]..sort((a, b) {
+      if ((a.accountId == null) != (b.accountId == null)) return a.accountId == null ? 1 : -1;
+      return b.total.compareTo(a.total);
+    });
 
   return MonthSpend(
     month: start,
@@ -139,6 +215,11 @@ MonthSpend computeMonthSpend(List<Expense> expenses, DateTime month, DateTime to
     daysInMonth: daysInMonth,
     isInProgress: isInProgress,
     byAccount: byAccount,
+    paid: paid,
+    cardPurchases: cardPurchases,
+    cardPayments: cardPaid,
+    debtPayments: debtPaid,
+    paidByAccount: paidByAccount,
   );
 }
 

@@ -17,6 +17,7 @@ import 'package:perfinance/features/dashboard/dashboard_provider.dart';
 import 'package:perfinance/features/dashboard/debt_summary_copy.dart';
 import 'package:perfinance/features/dashboard/month_pace.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/services/dashboard_service.dart';
 
 const double _gutter = 16;
@@ -36,13 +37,28 @@ class DashboardScreen extends ConsumerWidget {
     final cards = ref.watch(creditCardsListProvider).valueOrNull ?? const <CreditCard>[];
     final now = DateTime.now();
 
-    final spend = asyncExpenses.whenData((list) => computeMonthSpend(list, selectedMonth, now));
+    final spend = ref.watch(paymentsProvider).when(
+          data: (p) => asyncExpenses.whenData((list) => computeMonthSpend(
+                list,
+                selectedMonth,
+                now,
+                cardPayments: p.cardPayments,
+                debtPayments: p.debtPayments,
+              )),
+          loading: () => const AsyncLoading<MonthSpend>(),
+          error: AsyncError<MonthSpend>.new,
+        );
+    void retrySpend() {
+      ref.invalidate(expensesListProvider);
+      ref.invalidate(paymentsProvider);
+    }
 
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(expensesListProvider);
+          ref.invalidate(paymentsProvider);
           ref.invalidate(expensePaymentDisplayProvider);
           ref.invalidate(creditCardsListProvider);
           ref.invalidate(dashboardDebtProvider);
@@ -65,7 +81,7 @@ class DashboardScreen extends ConsumerWidget {
               data: (s) => _MonthNote(spend: s, hideValues: hideValues, isCurrentMonth: _isSameMonth(selectedMonth, now)),
               loading: () => const _MonthNoteLoading(),
               error: (_, _) => _SectionError(
-                onRetry: () => ref.invalidate(expensesListProvider),
+                onRetry: retrySpend,
               ),
             ),
             _AttentionRows(hideValues: hideValues, month: selectedMonth),
@@ -74,7 +90,7 @@ class DashboardScreen extends ConsumerWidget {
               data: (s) => _AccountsGroup(spend: s, cards: cards, hideValues: hideValues, now: now),
               loading: () => const SizedBox.shrink(),
               error: (_, _) => _SectionError(
-                onRetry: () => ref.invalidate(expensesListProvider),
+                onRetry: retrySpend,
               ),
             ),
             _DebtSection(hideValues: hideValues),

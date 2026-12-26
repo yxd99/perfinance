@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:perfinance/core/providers/hide_values_provider.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
+import 'package:perfinance/data/models/card_payment.dart';
 import 'package:perfinance/data/models/credit_card.dart';
+import 'package:perfinance/data/models/debt_payment.dart';
 import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payments_provider.dart';
 import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
@@ -12,6 +14,7 @@ import 'package:perfinance/features/dashboard/dashboard_provider.dart';
 import 'package:perfinance/features/dashboard/dashboard_screen.dart';
 import 'package:perfinance/features/dashboard/month_pace.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/services/dashboard_service.dart';
 
 class _FakeHide extends HideValuesNotifier {
@@ -25,6 +28,9 @@ Future<void> _pump(
   WidgetTester tester, {
   bool hide = false,
   bool failExpenses = false,
+  bool failPayments = false,
+  double debtPayment = 0,
+  double cardPayment = 0,
   bool disableAnimations = true,
   double lastMonthSpend = 0,
   DebtBreakdown debt = const DebtBreakdown(total: 500000, items: []),
@@ -51,6 +57,17 @@ Future<void> _pump(
         expensesListProvider.overrideWith((ref) async {
           if (failExpenses) throw StateError('db');
           return expenses;
+        }),
+        paymentsProvider.overrideWith((ref) async {
+          if (failPayments) throw StateError('db');
+          return Payments(
+            cardPayments: [
+              if (cardPayment > 0) CardPayment(id: 'cp', cardId: 'card-1', amount: cardPayment, date: month),
+            ],
+            debtPayments: [
+              if (debtPayment > 0) DebtPayment(id: 'dp', debtId: 'd1', amount: debtPayment, date: month),
+            ],
+          );
         }),
         expensePaymentDisplayProvider.overrideWith((ref) async =>
             const ExpensePaymentDisplay(cardAliases: {'card-1': 'Visa Bancolombia'}, methodNames: {'cash': 'Efectivo'})),
@@ -92,6 +109,18 @@ void main() {
     expect(find.text('Efectivo'), findsOneWidget);
     expect(find.text('1 egreso'), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('lo gastado suma los pagos a deudas y no los pagos a tarjetas', (tester) async {
+    await _pump(tester, debtPayment: 50000, cardPayment: 70000);
+    expect(find.text('\$200.000'), findsOneWidget);
+  });
+
+  testWidgets('si fallan los pagos no muestra un total a medias y ofrece reintentar', (tester) async {
+    await _pump(tester, failPayments: true);
+    expect(find.text('\$150.000'), findsNothing);
+    expect(find.text('No pudimos cargar esta sección'), findsWidgets);
+    expect(find.text('Reintentar'), findsWidgets);
   });
 
   testWidgets('ocultar valores enmascara el monto del mes y la deuda', (tester) async {

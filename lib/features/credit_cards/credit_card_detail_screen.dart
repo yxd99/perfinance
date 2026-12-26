@@ -27,6 +27,7 @@ import 'package:perfinance/features/credit_cards/credit_card_payments_provider.d
 import 'package:perfinance/features/dashboard/dashboard_provider.dart';
 import 'package:perfinance/features/credit_cards/widgets/card_inset_group.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/services/card_debt_reconciliation_service.dart';
 import 'package:perfinance/services/credit_card_lifecycle_service.dart';
 import 'package:perfinance/services/min_payment_service.dart';
@@ -538,6 +539,7 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
       ref.invalidate(dashboardDebtProvider);
       ref.invalidate(dashboardMinPaymentSummaryProvider);
       ref.invalidate(cardPaymentsByCardProvider(widget.card.id));
+      ref.invalidate(paymentsProvider);
       ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
             (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'credit_cards.push'),
           );
@@ -601,6 +603,7 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
     ref.invalidate(dashboardDebtProvider);
     ref.invalidate(creditCardsListProvider);
     ref.invalidate(cardPaymentsByCardProvider(widget.card.id));
+    ref.invalidate(paymentsProvider);
     ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
           (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'credit_cards.push'),
         );
@@ -699,6 +702,7 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
     ref.invalidate(dashboardDebtProvider);
     ref.invalidate(dashboardMinPaymentSummaryProvider);
     ref.invalidate(cardPaymentsByCardProvider(widget.card.id));
+    ref.invalidate(paymentsProvider);
     ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
           (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'credit_cards.push'),
         );
@@ -739,6 +743,7 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
     ref.invalidate(dashboardDebtProvider);
     ref.invalidate(dashboardMinPaymentSummaryProvider);
     ref.invalidate(cardPaymentsByCardProvider(widget.card.id));
+    ref.invalidate(paymentsProvider);
     ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
           (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'credit_cards.push'),
         );

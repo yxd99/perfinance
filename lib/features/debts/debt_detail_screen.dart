@@ -15,6 +15,7 @@ import 'package:perfinance/data/repositories/debt_repository.dart';
 import 'package:perfinance/data/repositories/mirrored_debt_repository.dart';
 import 'package:perfinance/features/debts/debt_list_copy.dart';
 import 'package:perfinance/features/debts/debts_provider.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/services/sync_service.dart';
 import 'package:uuid/uuid.dart';
 
@@ -397,6 +398,7 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
     await repo.insert(DebtPayment(id: const Uuid().v4(), debtId: _debt.id, amount: amount, date: DateTime.now()));
     if (mounted) {
       _refreshPayments();
+      ref.invalidate(paymentsProvider);
       ref.invalidate(debtsListProvider);
       ref
           .read(syncServiceProvider)
@@ -452,6 +454,7 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
     await ref.read(debtPaymentRepositoryProvider).delete(p.id);
     if (mounted) {
       _refreshPayments();
+      ref.invalidate(paymentsProvider);
       ref.invalidate(debtsListProvider);
       ref.invalidate(filteredDebtsWithPaidProvider);
       ref

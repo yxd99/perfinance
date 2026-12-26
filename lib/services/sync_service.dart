@@ -28,6 +28,7 @@ import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
 import 'package:perfinance/features/dashboard/dashboard_provider.dart';
 import 'package:perfinance/features/debts/debts_provider.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/features/receivables/receivables_provider.dart';
 import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:perfinance/core/observability/error_reporter.dart';
@@ -190,6 +191,7 @@ class SyncService {
     await setLastSync(DateTime.now());
 
     _ref.invalidate(expensesListProvider);
+    _ref.invalidate(paymentsProvider);
     _ref.invalidate(creditCardsListProvider);
     _ref.invalidate(debtsListProvider);
     _ref.invalidate(paymentMethodsListProvider);

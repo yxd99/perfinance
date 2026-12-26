@@ -1,6 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:perfinance/data/models/card_payment.dart';
+import 'package:perfinance/data/models/debt_payment.dart';
 import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/features/dashboard/month_pace.dart';
+
+import '../../helpers/payment_spending_sample.dart';
 
 Expense _e(String id, double amount, DateTime date, {String type = 'credit_card', String ref = 'card-1'}) =>
     Expense(id: id, userId: 'u', amount: amount, date: date, paymentType: type, paymentRef: ref);
@@ -74,6 +78,82 @@ void main() {
         _e('1', 40, DateTime(2026, 2, 28)),
       ], DateTime(2026, 3, 1), DateTime(2026, 3, 31));
       expect(s.lastMonthToSameDay, 40);
+    });
+  });
+
+  group('computeMonthSpend con pagos', () {
+    final december = DateTime(2026, 12);
+
+    MonthSpend sample() => computeMonthSpend(
+          sampleExpenses,
+          december,
+          sampleToday,
+          cardPayments: sampleCardPayments,
+          debtPayments: sampleDebtPayments,
+        );
+
+    void expectIdentity(MonthSpend s) => expect(s.paid, closeAs(s.total - s.cardPurchases + s.cardPayments));
+
+    test('la muestra del diseño: las dos cifras y su explicación', () {
+      final s = sample();
+      expect(s.total, 1710000);
+      expect(s.paid, 1630000);
+      expect(s.cardPurchases, 430000);
+      expect(s.cardPayments, 350000);
+      expect(s.debtPayments, 370000);
+      expect(s.count, 10);
+      expectIdentity(s);
+    });
+
+    test('«Salió de tus cuentas»: de mayor a menor, con «Sin cuenta» al final', () {
+      expect(
+        sample().paidByAccount.map((a) => (a.accountId, a.total, a.expenseCount, a.paymentCount)),
+        [('debit', 1225000.0, 4, 3), ('cash', 185000.0, 4, 0), (null, 220000.0, 0, 1)],
+      );
+    });
+
+    test('«Con tarjeta de crédito»: solo las compras', () {
+      expect(sample().byCard.map((a) => (a.paymentRef, a.total, a.count)), [('visa', 430000.0, 2)]);
+    });
+
+    test('un mes sin pagos deja Gastado igual a la suma de egresos', () {
+      final s = computeMonthSpend(sampleExpenses, december, sampleToday);
+      expect(s.total, 1340000);
+      expect(s.paid, 910000);
+      expect((s.cardPayments, s.debtPayments), (0.0, 0.0));
+      expectIdentity(s);
+    });
+
+    test('ignora ajustes de saldo y pagos con fecha futura', () {
+      final s = computeMonthSpend([], december, sampleToday, cardPayments: [
+        CardPayment(id: 'adj', cardId: 'visa', amount: 20000, date: DateTime(2026, 12, 1), isAdjustment: true),
+        CardPayment(id: 'future', cardId: 'visa', amount: 30000, date: DateTime(2026, 12, 28)),
+      ], debtPayments: [
+        DebtPayment(id: 'later', debtId: 'moto', amount: 40000, date: DateTime(2026, 12, 30)),
+      ]);
+      expect((s.total, s.paid, s.cardPayments, s.debtPayments), (0.0, 0.0, 0.0, 0.0));
+      expect(s.paidByAccount, isEmpty);
+      expectIdentity(s);
+    });
+
+    test('el mes anterior usa el mismo Gastado: con deudas y sin pagos a tarjetas', () {
+      final s = computeMonthSpend(
+        [_e('1', 100, DateTime(2026, 11, 5))],
+        december,
+        sampleToday,
+        cardPayments: [CardPayment(id: 'c', cardId: 'visa', amount: 999, date: DateTime(2026, 11, 5))],
+        debtPayments: [
+          DebtPayment(id: 'd1', debtId: 'moto', amount: 60, date: DateTime(2026, 11, 10)),
+          DebtPayment(id: 'd2', debtId: 'moto', amount: 40, date: DateTime(2026, 11, 28)),
+          DebtPayment(id: 'd3', debtId: 'moto', amount: 80, date: DateTime(2026, 12, 10)),
+        ],
+      );
+      expect(s.lastMonthTotal, 200);
+      expect(s.lastMonthToSameDay, 160);
+      expect(s.toSameDay, 80);
+      expect(ringFraction(s), closeAs(0.4));
+      expect(paceSentence(s), '50% menos que a esta altura de noviembre');
+      expectIdentity(s);
     });
   });
 
