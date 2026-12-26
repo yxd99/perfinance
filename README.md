@@ -42,6 +42,7 @@ Flutter · Riverpod · SQLite · Supabase (Postgres, Auth, Edge Functions) · Se
 | **Pagos automáticos** | Egresos recurrentes que se generan solos; se pueden pausar. |
 | **Dashboard** | Deuda total, uso por tarjeta y comparativa contra el mes anterior. |
 | **Apple Wallet** | Un atajo de iOS registra el egreso al pagar con Apple Pay, sin abrir la app. |
+| **API keys** | Crea, renombra, rota y elimina las claves que usan tus atajos y automatizaciones. El secreto se ve una sola vez. |
 | **Exportar** | Envía tus egresos por correo en un archivo. |
 
 ## Arquitectura
@@ -75,7 +76,7 @@ flowchart LR
   UI -->|"exportar, avisos,<br/>borrar cuenta"| FN
   FN -->|"correo"| RESEND["Resend"]
   Device -.->|"errores"| SENTRY["Sentry"]
-  SHORTCUT["Atajo de iOS<br/>Apple Wallet"] -->|"token personal"| FN
+  SHORTCUT["Atajo de iOS<br/>Apple Wallet"] -->|"API key"| FN
 ```
 
 ### Capas en la app
@@ -175,10 +176,10 @@ sequenceDiagram
   participant App as Perfinance
 
   W->>SC: Pago con Apple Pay (monto, comercio, tarjeta)
-  SC->>FN: POST con token personal
-  FN->>PG: Busca el SHA-256 del token en shortcut_tokens
+  SC->>FN: POST con la API key
+  FN->>PG: Valida la API key
   FN->>PG: Resuelve la tarjeta (asignación en wallet_cards o parecido de nombre)
-  FN->>PG: INSERT expense "[Wallet]: comercio"
+  FN->>PG: INSERT expense "[ALIAS]: comercio"
   App->>PG: Pull incremental al abrir o reconectar
   PG-->>App: El egreso nuevo
 ```
@@ -188,7 +189,7 @@ sequenceDiagram
 | Capa | Control |
 | --- | --- |
 | Datos | **RLS** activo en todas las tablas: cada usuario solo lee y escribe sus filas (`auth.uid()`). |
-| Edge Functions | Validan el JWT de la sesión o, en Wallet, un token personal del que solo se guarda el hash SHA-256. |
+| Edge Functions | Validan el JWT de la sesión o, en Wallet, una API key de la que solo se guarda el hash SHA-256. |
 | Correo | Lista de destinatarios permitidos y cuota mensual por cuenta para evitar abuso. |
 | Claves en la app | Solo la URL y la `anon key` de Supabase, que son públicas por diseño. Se inyectan con `--dart-define`, nunca en el código. |
 | Repositorio | `main` protegida por ruleset: PR revisado, checks en verde, commits firmados, historial lineal, sin force-push. |

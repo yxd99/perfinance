@@ -11,7 +11,8 @@ App móvil (Flutter, iOS y Android) de finanzas personales, uso personal del aut
 - **Me deben** (`receivables`): estado `active | settled | written_off | hidden`. Si el deudor está registrado, se le crea una deuda espejo de solo lectura (`mirrored_debts`).
 - **Pagos automáticos**: generan egresos recurrentes; estado `active | paused`.
 - **Dashboard** y **chat con asesor financiero** (edge function `financial-advisor`).
-- **Apple Wallet**: un atajo de iOS llama a la edge function `log-wallet-expense` al pagar y crea el egreso en Supabase (`[Wallet]: comercio`) sin abrir la app; llega al teléfono por el pull. Se autentica con un token personal (`shortcut_tokens`), no con la sesión. La tarjeta de Wallet se resuelve por asignación guardada (`wallet_cards`, solo en la nube) y, si no hay, por parecido de nombre. Es la única escritura que no pasa por SQLite local.
+- **Apple Wallet**: un atajo de iOS llama a la edge function `log-wallet-expense` al pagar y crea el egreso en Supabase (`[ALIAS]: comercio`, con el alias de la API key en mayúsculas; los anteriores siguen como `[Wallet]:`) sin abrir la app; llega al teléfono por el pull. Se autentica con una API key, no con la sesión. La tarjeta de Wallet se resuelve por asignación guardada (`wallet_cards`, solo en la nube) y, si no hay, por parecido de nombre. Es la única escritura que no pasa por SQLite local.
+- **API keys**: se crean, renombran, rotan y eliminan en Más → API keys (`lib/features/api_keys/`), solo en línea, vía RPC. El secreto se muestra una sola vez.
 - **Correos** (avisos de cobro y exportación): el servidor los envía solo a direcciones habilitadas; los demás quedan en espera y salen después (`NotificationResult`, `ExpenseExportResult`).
 
 ## Arquitectura: offline-first

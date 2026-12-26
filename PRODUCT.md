@@ -28,7 +28,8 @@ A private, offline-first expense tracker built around the author's real money fl
 - Glanced at on the go, one-handed; manual logging happens right after paying, often standing.
 - Works fully offline; every read and write hits local SQLite, Supabase is backup and sync.
 - Money in Colombian pesos (COP), no decimals in display.
-- Apple Wallet shortcut creates expenses labelled `[Wallet]: <merchant>`.
+- Apple Wallet shortcut creates expenses labelled `[<ALIAS>]: <merchant>`, after the alias of the API key it authenticates with; earlier ones stay `[Wallet]: <merchant>`.
+- API keys (More → API keys) are created, renamed, rotated and deleted online only; each secret is shown once. At most 10, not counting the legacy one; aliases are 1 to 24 characters, uppercase.
 
 ## Capabilities and Constraints
 
