@@ -1,7 +1,7 @@
 # API keys
 
 Manage several API keys (create, rename, rotate, delete) instead of the single iPhone Wallet token, and show each key's alias in its expenses.
-Branch: `release/1.1.0` (version branch, goes to `main` once everything passes) · Delivery: single-pr · Tests: `flutter test`, `flutter analyze` · Design: `docs/design/api-keys/*.dc.html` (approved 2026-12-25).
+Branch: `yxd99/api-keys`, PR to `release/1.1.0` (created from `main`) · Delivery: single-pr · Tests: `flutter test`, `flutter analyze` · Design: `docs/design/api-keys/*.dc.html` (approved 2026-12-25).
 App only. The migration and the edge function belong to the session `api-keys-supabase` (repo `perfinance-supabase`).
 
 ## Specs
@@ -102,3 +102,4 @@ Migration, then edge function, then app. A push to `main` builds and publishes t
 - L3 (2026-12-25) "apruebo": the mockup, with expenses sent without `card` working as today.
 - L4 (2026-12-25) Plan written and shown to the user.
 - L5 (2026-12-25) "Mejor crear una rama con la version, asi luego que pase todo y este listo, se pasa esa version a main (release)". Taken as approval of the plan with a different branch: all tasks go to `release/1.1.0`, and `pubspec.yaml` moves from 1.0.0 to 1.1.0 (new compatible feature; the number is our choice). The merge to `main` publishes the APK and stays the user's decision.
+- L6 (2026-12-25) "Yo digo la rama x, y la rama release, entonces se hace el pr de x a release, luego en otros cambios se va llenando release, cuando ya est todo ok, se hace pr a main de release, release siempre sale de main". Corrects L5: the work stays on `yxd99/api-keys` and goes by PR to `release/1.1.0`, which collects other changes too and later goes by PR to `main`.
