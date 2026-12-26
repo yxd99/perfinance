@@ -1,29 +1,37 @@
 import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/features/expenses/expense_date_filter.dart';
 
-/// Prefijo que pone la edge function `log-wallet-expense` en la descripción.
-const String kWalletPrefix = '[Wallet]:';
-
 const List<String> _months = [
   'ene', 'feb', 'mar', 'abr', 'may', 'jun',
   'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
 ];
 
-/// Título de una fila de egreso y si vino de Apple Wallet.
+/// Título de una fila de egreso y el alias de la API key que lo creó.
 class ExpenseRowText {
-  const ExpenseRowText({required this.title, required this.fromWallet});
+  const ExpenseRowText({required this.title, this.keyAlias});
   final String title;
-  final bool fromWallet;
+  final String? keyAlias;
 }
 
+/// Prefijo `[ALIAS]:` que pone el servidor al inicio de la descripción.
+final RegExp _keyPrefix = RegExp(r'^\[([^\[\]]+)\]:');
+
 /// La descripción es el título; sin descripción, el alias de la cuenta.
-/// Los egresos de Wallet muestran el comercio sin el prefijo técnico.
+/// Los egresos creados con una API key muestran el texto sin el prefijo.
 ExpenseRowText expenseRowText(String? description, String accountAlias) {
-  final raw = description?.trim() ?? '';
-  final fromWallet = raw.startsWith(kWalletPrefix);
-  final text = fromWallet ? raw.substring(kWalletPrefix.length).trim() : raw;
-  return ExpenseRowText(title: text.isEmpty ? accountAlias : text, fromWallet: fromWallet);
+  var text = description?.trim() ?? '';
+  String? keyAlias;
+  final match = _keyPrefix.firstMatch(text);
+  if (match != null && _isKeyAlias(match[1]!)) {
+    keyAlias = match[1];
+    text = text.substring(match.end).trim();
+  }
+  return ExpenseRowText(title: text.isEmpty ? accountAlias : text, keyAlias: keyAlias);
 }
+
+/// El servidor guarda los alias en mayúscula; `Wallet` es el prefijo histórico.
+bool _isKeyAlias(String alias) =>
+    alias.trim().isNotEmpty && alias.runes.length <= 24 && (alias == 'Wallet' || alias == alias.toUpperCase());
 
 /// Egresos de un mismo día (hora local).
 class ExpenseDayGroup {
