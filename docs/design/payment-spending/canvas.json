@@ -1,0 +1,304 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-25T23:00:00Z"
+ },
+ "title": "Perfinance: pagos en el mes",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Mes con pagos",
+   "radius": 40
+  },
+  "MesCompleto.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 1420,
+   "title": "Mes completo al bajar",
+   "radius": 40
+  },
+  "MesSinPagos.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Sin pagos este mes",
+   "radius": 40
+  },
+  "MesIguales.dc.html": {
+   "x": 1410,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Sin tarjeta: cifras iguales",
+   "radius": 40
+  },
+  "MesVacio.dc.html": {
+   "x": 1880,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Mes vacío",
+   "radius": 40
+  },
+  "MesTextoGrande.dc.html": {
+   "x": 2350,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Texto grande del sistema",
+   "radius": 40
+  },
+  "TarjetaPagar.dc.html": {
+   "x": 0,
+   "y": 1760,
+   "w": 390,
+   "h": 844,
+   "title": "Registrar pago",
+   "radius": 40
+  },
+  "TarjetaCuenta.dc.html": {
+   "x": 470,
+   "y": 1760,
+   "w": 390,
+   "h": 844,
+   "title": "Elegir cuenta de origen",
+   "radius": 40
+  },
+  "TarjetaGuardado.dc.html": {
+   "x": 940,
+   "y": 1760,
+   "w": 390,
+   "h": 844,
+   "title": "Pago guardado",
+   "radius": 40
+  },
+  "TarjetaEditar.dc.html": {
+   "x": 1410,
+   "y": 1760,
+   "w": 390,
+   "h": 844,
+   "title": "Editar pago sin cuenta",
+   "radius": 40
+  },
+  "TarjetaSinCuentas.dc.html": {
+   "x": 1880,
+   "y": 1760,
+   "w": 390,
+   "h": 844,
+   "title": "Sin cuentas creadas",
+   "radius": 40
+  },
+  "TarjetaError.dc.html": {
+   "x": 2350,
+   "y": 1760,
+   "w": 390,
+   "h": 844,
+   "title": "Error y nombre largo",
+   "radius": 40
+  },
+  "DeudaCuota.dc.html": {
+   "x": 0,
+   "y": 2944,
+   "w": 390,
+   "h": 844,
+   "title": "Pagar cuota",
+   "radius": 40
+  },
+  "DeudaPagarTodo.dc.html": {
+   "x": 470,
+   "y": 2944,
+   "w": 390,
+   "h": 844,
+   "title": "Confirmación de Pagar",
+   "radius": 40
+  },
+  "DeudaPagada.dc.html": {
+   "x": 940,
+   "y": 2944,
+   "w": 390,
+   "h": 844,
+   "title": "Deuda pagada",
+   "radius": 40
+  },
+  "DeudaReflejada.dc.html": {
+   "x": 1410,
+   "y": 2944,
+   "w": 390,
+   "h": 844,
+   "title": "Deuda que registró otra persona",
+   "radius": 40
+  },
+  "EgresosMes.dc.html": {
+   "x": 0,
+   "y": 4128,
+   "w": 390,
+   "h": 1540,
+   "title": "Mes completo",
+   "radius": 40
+  },
+  "EgresosDebito.dc.html": {
+   "x": 470,
+   "y": 4128,
+   "w": 390,
+   "h": 1000,
+   "title": "Filtro: Débito",
+   "radius": 40
+  },
+  "EgresosVisa.dc.html": {
+   "x": 940,
+   "y": 4128,
+   "w": 390,
+   "h": 844,
+   "title": "Filtro: Visa",
+   "radius": 40
+  },
+  "EgresosFiltro.dc.html": {
+   "x": 1410,
+   "y": 4128,
+   "w": 390,
+   "h": 844,
+   "title": "Hoja de filtro",
+   "radius": 40
+  },
+  "EgresosPorQue.dc.html": {
+   "x": 1880,
+   "y": 4128,
+   "w": 390,
+   "h": 844,
+   "title": "Por qué son distintas",
+   "radius": 40
+  },
+  "HistorialTarjeta.dc.html": {
+   "x": 0,
+   "y": 6008,
+   "w": 390,
+   "h": 1060,
+   "title": "Detalle de tarjeta",
+   "radius": 40
+  },
+  "HistorialDeuda.dc.html": {
+   "x": 470,
+   "y": 6008,
+   "w": 390,
+   "h": 1010,
+   "title": "Detalle de deuda",
+   "radius": 40
+  },
+  "OscuroMes.dc.html": {
+   "x": 0,
+   "y": 7408,
+   "w": 390,
+   "h": 844,
+   "title": "Mes",
+   "radius": 40
+  },
+  "OscuroTarjeta.dc.html": {
+   "x": 470,
+   "y": 7408,
+   "w": 390,
+   "h": 844,
+   "title": "Registrar pago",
+   "radius": 40
+  },
+  "OscuroEgresos.dc.html": {
+   "x": 940,
+   "y": 7408,
+   "w": 390,
+   "h": 844,
+   "title": "Egresos",
+   "radius": 40
+  },
+  "OscuroHistorial.dc.html": {
+   "x": 1410,
+   "y": 7408,
+   "w": 390,
+   "h": 1060,
+   "title": "Historial de tarjeta",
+   "radius": 40
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "MesCompleto.dc.html",
+  "MesSinPagos.dc.html",
+  "MesIguales.dc.html",
+  "MesVacio.dc.html",
+  "MesTextoGrande.dc.html",
+  "TarjetaPagar.dc.html",
+  "TarjetaCuenta.dc.html",
+  "TarjetaGuardado.dc.html",
+  "TarjetaEditar.dc.html",
+  "TarjetaSinCuentas.dc.html",
+  "TarjetaError.dc.html",
+  "DeudaCuota.dc.html",
+  "DeudaPagarTodo.dc.html",
+  "DeudaPagada.dc.html",
+  "DeudaReflejada.dc.html",
+  "EgresosMes.dc.html",
+  "EgresosDebito.dc.html",
+  "EgresosVisa.dc.html",
+  "EgresosFiltro.dc.html",
+  "EgresosPorQue.dc.html",
+  "HistorialTarjeta.dc.html",
+  "HistorialDeuda.dc.html",
+  "OscuroMes.dc.html",
+  "OscuroTarjeta.dc.html",
+  "OscuroEgresos.dc.html",
+  "OscuroHistorial.dc.html"
+ ],
+ "notes": {
+  "t0": {
+   "x": 0,
+   "y": -240,
+   "text": "1. El mes: Gastado y Pagado (datos de ejemplo)",
+   "kind": "title1",
+   "maxW": 1400
+  },
+  "t1": {
+   "x": 0,
+   "y": 1520,
+   "text": "2. Pagar una tarjeta",
+   "kind": "title1",
+   "maxW": 1400
+  },
+  "t2": {
+   "x": 0,
+   "y": 2704,
+   "text": "3. Pagar una deuda",
+   "kind": "title1",
+   "maxW": 1400
+  },
+  "t3": {
+   "x": 0,
+   "y": 3888,
+   "text": "4. Egresos con pagos",
+   "kind": "title1",
+   "maxW": 1400
+  },
+  "t4": {
+   "x": 0,
+   "y": 5768,
+   "text": "5. Historial de pagos",
+   "kind": "title1",
+   "maxW": 1400
+  },
+  "t5": {
+   "x": 0,
+   "y": 7168,
+   "text": "6. Tema oscuro",
+   "kind": "title1",
+   "maxW": 1400
+  }
+ },
+ "designSystems": []
+}
