@@ -618,6 +618,13 @@ class _ExpenseRow extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
     final text = expenseRowText(expense.description, accountAlias);
     final amount = '\$${formatCurrencyDisplay(expense.amount, hideValues)}';
+    // Con texto grande el monto baja a su propia línea para que el marcador y la
+    // cuenta se alcancen a leer.
+    final largeText = MediaQuery.textScalerOf(context).scale(100) > 115;
+    final amountText = Text(
+      amount,
+      style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: kTabularFigures),
+    );
 
     return Semantics(
       container: true,
@@ -685,14 +692,11 @@ class _ExpenseRow extends ConsumerWidget {
                               ],
                             ),
                           ),
+                          if (largeText) FittedBox(fit: BoxFit.scaleDown, child: amountText),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Text(
-                      amount,
-                      style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: kTabularFigures),
-                    ),
+                    if (!largeText) ...[const SizedBox(width: 12), amountText],
                     RowActionsButton(
                       title: text.title,
                       actions: [
