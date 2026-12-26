@@ -38,7 +38,7 @@ App only. The migration and the edge function belong to the session `api-keys-su
 | ID | Task | Specs | Agent | Depends on | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1 | Alias marker in Egresos | S5, S7 | mobile | none | done | 3362ab8 |
-| T2 | API keys screen: list, create, see the secret once | S1, S2, S3, S5, S7 | mobile | T1 | pending | |
+| T2 | API keys screen: list, create, see the secret once | S1, S2, S3, S5, S7 | mobile | T1 | done | 72d2361 |
 | T3 | Rename, rotate and delete | S2, S3, S4, S7 | mobile | T2 | pending | |
 | T4 | Apple Wallet screen links to API keys, docs updated | S1, S5 | mobile | T3 | pending | |
 
@@ -104,3 +104,4 @@ Migration, then edge function, then app. A push to `main` builds and publishes t
 - L5 (2026-12-25) "Mejor crear una rama con la version, asi luego que pase todo y este listo, se pasa esa version a main (release)". Taken as approval of the plan with a different branch: all tasks go to `release/1.1.0`, and `pubspec.yaml` moves from 1.0.0 to 1.1.0 (new compatible feature; the number is our choice). The merge to `main` publishes the APK and stays the user's decision.
 - L6 (2026-12-25) "Yo digo la rama x, y la rama release, entonces se hace el pr de x a release, luego en otros cambios se va llenando release, cuando ya est todo ok, se hace pr a main de release, release siempre sale de main". Corrects L5: the work stays on `yxd99/api-keys` and goes by PR to `release/1.1.0`, which collects other changes too and later goes by PR to `main`.
 - L7 (2026-12-25) T1 done (3362ab8). RED observed by the agent; the parent read the diff and ran the 21 focused tests, all passing. `flutter analyze` as reported by the agent: 9 infos in untouched files. Dark mode and large text not checked on a device yet.
+- L8 (2026-12-25) T2 done (72d2361). RED observed by the agent; the parent read the code and ran the focused tests: 54 passing. One correction in review: a secret returned after the sheet or its screen was gone (offline, deep link) was lost; it now always opens. Known limits: a deep link that arrives while the secret screen is open closes it without asking, and a session that expires during creation would show the secret over the login screen. Not run on a device or against the real server.
