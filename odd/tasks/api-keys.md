@@ -41,7 +41,7 @@ App only. The migration and the edge function belong to the session `api-keys-su
 | T2 | API keys screen: list, create, see the secret once | S1, S2, S3, S5, S7 | mobile | T1 | done | 72d2361 |
 | T3 | Rename, rotate and delete | S2, S3, S4, S7 | mobile | T2 | done | 3444c07 |
 | T4 | Apple Wallet screen links to API keys, docs updated | S1, S5 | mobile | T3 | done | bf58c93 |
-| T5 | Fixes from `reviewer` and `qa` | S2, S3, S5, S7 | mobile | T4 | in progress | |
+| T5 | Fixes from `reviewer` and `qa` | S2, S3, S5, S7 | mobile | T4 | done | 0eaaadf, c808853 |
 
 Close: `reviewer` over the whole branch (secret handling, shared contract), `qa` on the finished flow, full `flutter analyze` and `flutter test`.
 
@@ -116,3 +116,4 @@ Migration, then edge function, then app. A push to `main` builds and publishes t
   3. `expenses_screen.dart` key marker: at 360 px with 2x text, `[CASA]: Éxito` must show CASA whole; a long alias must show readable leading characters and an ellipsis, never an empty box. No overflow, amount still whole; layout at 1x unchanged.
   4. Screen reader: the alias field is announced as "Alias", not as its hint. In "Cómo usarla" each row reads its own label together with its value and its copy button.
   5. Alias rules match migration 029 (`normalize_api_key_alias`): reject U+0001-001F, U+007F-009F, U+200B, U+200E, U+200F, U+2028-202E, U+2060-2069, U+FEFF and brackets; collapse U+0020, U+00A0, U+1680, U+2000-200A, U+202F, U+205F, U+3000 to one space and trim. ZWJ (U+200D) stays allowed, for emoji.
+- L14 (2026-12-26) T5 done (0eaaadf, c808853). The parent read the diff and ran the full suite: 761 passing, 1 skipped; `flutter analyze`: 9 infos, none in touched files. The agent saw each test fail first. Difference from the brief: above 1.15x text the amount of every Egresos row moves under the account line. The date filter overflow also happens with a non-empty list. Pending: a real device, the real server, and the user's approval to push and open the PR to `release/1.1.0`.
