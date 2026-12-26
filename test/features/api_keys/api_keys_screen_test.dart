@@ -72,6 +72,8 @@ Future<void> _action(WidgetTester tester, String alias, String action) async {
   await tester.pumpAndSettle();
   await tester.tap(button);
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text(action));
+  await tester.pumpAndSettle();
   await tester.tap(find.text(action));
   await tester.pumpAndSettle();
 }
@@ -656,22 +658,13 @@ void main() {
 
   testWidgets('diálogos con texto grande en 360 px no se desbordan', (tester) async {
     _phone(tester, width: 360, height: 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final service = FakeApiKeysService([key('AUTOMATIZACIÓN DEL BANCO', id: '2')])
       ..actionError = const ApiKeyException(ApiKeyError.timeout);
     await _pump(tester, service);
-    // El texto grande se activa con el menú ya cerrado: la hoja de acciones
-    // compartida (RowActionsButton) no se desplaza y se desborda a este tamaño.
-    Future<void> openLarge(String action) async {
-      tester.platformDispatcher.textScaleFactorTestValue = 1;
-      await tester.pumpAndSettle();
-      await _action(tester, 'AUTOMATIZACIÓN DEL BANCO', action);
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      await tester.pumpAndSettle();
-    }
-
     for (final (action, confirm) in [('Rotar API key', 'Rotar'), ('Eliminar', 'Eliminar')]) {
-      await openLarge(action);
+      await _action(tester, 'AUTOMATIZACIÓN DEL BANCO', action);
       await tester.ensureVisible(find.text(confirm));
       await tester.tap(find.text(confirm));
       await tester.pumpAndSettle();
@@ -680,7 +673,7 @@ void main() {
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
     }
-    await openLarge('Editar alias');
+    await _action(tester, 'AUTOMATIZACIÓN DEL BANCO', 'Editar alias');
     expect(tester.takeException(), isNull);
   });
 
