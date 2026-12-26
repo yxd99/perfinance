@@ -42,6 +42,10 @@ class _ApiKeyFormSheetState extends ConsumerState<_ApiKeyFormSheet> {
   String? _fieldError;
   String? _bannerError;
 
+  /// Alias cuya creación quedó sin respuesta y sin poder comprobarse, con los
+  /// ids que había antes del primer intento.
+  final _unconfirmed = <String, Set<String>>{};
+
   @override
   void dispose() {
     _controller.dispose();
@@ -64,7 +68,7 @@ class _ApiKeyFormSheetState extends ConsumerState<_ApiKeyFormSheet> {
       Navigator.of(context).pop();
       return;
     }
-    final knownIds = {for (final k in _keys) k.id};
+    final knownIds = _unconfirmed[alias] ?? {for (final k in _keys) k.id};
     // Se toman antes de esperar: si la hoja se cierra mientras tanto, el
     // secreto o el aviso igual tienen que aparecer.
     final navigator = Navigator.of(context);
@@ -111,18 +115,19 @@ class _ApiKeyFormSheetState extends ConsumerState<_ApiKeyFormSheet> {
               : 'No pudimos guardar el alias. Revisa tu conexión e intenta de nuevo.';
           ErrorReporter.capture(e, st, operation: editing == null ? 'api_keys.create' : 'api_keys.rename');
       }
-      // Sin respuesta, la API key pudo quedar creada: la lista lo dice.
-      final unseen = lostResponse && await _wasCreated(service, alias, knownIds);
+      // Sin respuesta, la API key pudo quedar creada: la lista lo dice. Si no se
+      // pudo consultar, un «repetido» posterior es la de ese primer intento.
+      var unseen = editing == null && e.error == ApiKeyError.aliasTaken && _unconfirmed.containsKey(alias);
+      if (lostResponse) {
+        final created = await _wasCreated(service, alias, knownIds);
+        if (created == null) _unconfirmed.putIfAbsent(alias, () => knownIds);
+        unseen = created ?? false;
+      }
+      if (unseen) _unconfirmed.remove(alias);
       providers.invalidate(apiKeysProvider);
       if (unseen) {
         close();
-        if (messenger.mounted) {
-          messenger.showSnackBar(SnackBar(
-            duration: const Duration(seconds: 10),
-            showCloseIcon: true,
-            content: Text('La API key $alias quedó creada, pero no pudimos mostrártela. Rótala para obtener una nueva.'),
-          ));
-        }
+        _showUnseen(messenger, alias);
         return;
       }
       if (!mounted) return;
@@ -134,6 +139,8 @@ class _ApiKeyFormSheetState extends ConsumerState<_ApiKeyFormSheet> {
       return;
     }
 
+    // La que se acaba de crear no debe tomarse por la del intento sin respuesta.
+    _unconfirmed.remove(alias);
     providers.invalidate(apiKeysProvider);
     close();
     if (created != null && navigator.mounted) {
@@ -141,13 +148,39 @@ class _ApiKeyFormSheetState extends ConsumerState<_ApiKeyFormSheet> {
     }
   }
 
-  Future<bool> _wasCreated(ApiKeysService service, String alias, Set<String> knownIds) async {
+  void _showUnseen(ScaffoldMessengerState messenger, String alias) {
+    if (!messenger.mounted) return;
+    messenger.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 10),
+      showCloseIcon: true,
+      content: Text('La API key $alias quedó creada, pero no pudimos mostrártela. Rótala para obtener una nueva.'),
+    ));
+  }
+
+  /// Cierra la hoja si una lista recién cargada ya muestra una de las
+  /// [_unconfirmed]. Durante un envío decide la respuesta del envío.
+  void _checkUnconfirmed(AsyncValue<List<ApiKey>> keys) {
+    if (_busy || keys.isLoading || keys.hasError) return;
+    for (final MapEntry(key: alias, value: knownIds) in _unconfirmed.entries) {
+      if (!_isNew(keys.requireValue, alias, knownIds)) continue;
+      _unconfirmed.clear();
+      final messenger = ScaffoldMessenger.of(context);
+      if (ModalRoute.of(context)!.isCurrent) Navigator.of(context).pop();
+      _showUnseen(messenger, alias);
+      return;
+    }
+  }
+
+  bool _isNew(List<ApiKey> keys, String alias, Set<String> knownIds) =>
+      keys.any((k) => !knownIds.contains(k.id) && normalizeAlias(k.alias) == alias);
+
+  /// Null si no se pudo consultar la lista.
+  Future<bool?> _wasCreated(ApiKeysService service, String alias, Set<String> knownIds) async {
     try {
-      final keys = await service.list();
-      return keys.any((k) => !knownIds.contains(k.id) && normalizeAlias(k.alias) == alias);
+      return _isNew(await service.list(), alias, knownIds);
     } on ApiKeyException catch (e, st) {
       ErrorReporter.capture(e, st, operation: 'api_keys.list');
-      return false;
+      return null;
     }
   }
 
@@ -156,6 +189,7 @@ class _ApiKeyFormSheetState extends ConsumerState<_ApiKeyFormSheet> {
     final c = context.colors;
     // Mantiene viva la lista contra la que se valida.
     ref.watch(apiKeysProvider);
+    ref.listen(apiKeysProvider, (_, keys) => _checkUnconfirmed(keys));
     final text = _controller.text;
     final alias = normalizeAlias(text);
     final localError = _validate();
@@ -188,28 +222,37 @@ class _ApiKeyFormSheetState extends ConsumerState<_ApiKeyFormSheet> {
           child: Text(widget.editing == null ? 'Nueva API key' : 'Editar alias', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: c.ink)),
         ),
         const SizedBox(height: 16),
-        Text('Alias', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink)),
+        // El lector lo oye una sola vez, como nombre del campo.
+        ExcludeSemantics(
+          child: Text('Alias', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink)),
+        ),
         const SizedBox(height: 6),
-        TextField(
-          controller: _controller,
-          autofocus: true,
-          readOnly: _busy,
-          autocorrect: false,
-          enableSuggestions: false,
-          textCapitalization: TextCapitalization.characters,
-          textInputAction: TextInputAction.done,
-          inputFormatters: const [UpperCaseFormatter()],
-          onChanged: (_) => setState(() {
-            _fieldError = null;
-            _bannerError = null;
-          }),
-          onSubmitted: (_) => _submit(),
-          decoration: InputDecoration(
-            hintText: 'EJ: CASA',
-            filled: true,
-            fillColor: c.canvas,
-            enabledBorder: _busy ? border(c.divider, 1) : (error != null ? fieldBorder : border(c.divider, 1)),
-            focusedBorder: _busy ? border(c.divider, 1) : fieldBorder,
+        MergeSemantics(
+          child: Semantics(
+            label: 'Alias',
+            child: TextField(
+              controller: _controller,
+              autofocus: true,
+              readOnly: _busy,
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: TextCapitalization.characters,
+              textInputAction: TextInputAction.done,
+              inputFormatters: const [UpperCaseFormatter()],
+              onChanged: (_) => setState(() {
+                _fieldError = null;
+                _bannerError = null;
+              }),
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                // Sin esto el lector anuncia el ejemplo como nombre del campo.
+                hint: const ExcludeSemantics(child: Text('EJ: CASA')),
+                filled: true,
+                fillColor: c.canvas,
+                enabledBorder: _busy ? border(c.divider, 1) : (error != null ? fieldBorder : border(c.divider, 1)),
+                focusedBorder: _busy ? border(c.divider, 1) : fieldBorder,
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 6),

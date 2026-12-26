@@ -60,7 +60,17 @@ class _Keys extends ConsumerWidget {
         action: OutlinedButton(onPressed: () => ref.invalidate(apiKeysProvider), child: const Text('Reintentar')),
       );
     }
-    final list = keys.requireValue;
+    // Una recarga que falla conserva la lista anterior: hay que decirlo.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (keys.hasError && !keys.isLoading) _StaleBanner(onRetry: () => ref.invalidate(apiKeysProvider)),
+        Expanded(child: _content(context, keys.requireValue)),
+      ],
+    );
+  }
+
+  Widget _content(BuildContext context, List<ApiKey> list) {
     if (list.isEmpty) {
       return _Message(
         icon: Icons.key_outlined,
@@ -109,6 +119,39 @@ class _Keys extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _StaleBanner extends StatelessWidget {
+  const _StaleBanner({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+      decoration: BoxDecoration(color: c.warningSoft, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              'No pudimos actualizar la lista. Puede estar desactualizada.',
+              style: TextStyle(fontSize: 14, color: c.warning),
+            ),
+          ),
+          TextButton(
+            onPressed: onRetry,
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: EdgeInsets.zero),
+            child: const Text('Reintentar'),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -294,13 +337,19 @@ class _CopyRow extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink)),
-                  const SizedBox(height: 2),
-                  SelectableText(value, style: _mono.copyWith(fontSize: 12, color: c.textMuted)),
-                ],
+              // Un solo nodo por fila: nombre y valor juntos, antes del botón.
+              child: Semantics(
+                container: true,
+                label: '$label\n$value',
+                excludeSemantics: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink)),
+                    const SizedBox(height: 2),
+                    SelectableText(value, style: _mono.copyWith(fontSize: 12, color: c.textMuted)),
+                  ],
+                ),
               ),
             ),
             IconButton(

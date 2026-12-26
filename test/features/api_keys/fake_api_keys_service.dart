@@ -19,6 +19,9 @@ class FakeApiKeysService implements ApiKeysService {
 
   List<ApiKey> keys;
   Object? listError;
+
+  /// Si no es null, `list` espera hasta que se complete.
+  Completer<void>? listGate;
   Object? createError;
 
   /// Con [createError], si el servidor alcanzó a crear la API key.
@@ -42,6 +45,7 @@ class FakeApiKeysService implements ApiKeysService {
   @override
   Future<List<ApiKey>> list() async {
     listCalls++;
+    await listGate?.future;
     if (listError != null) throw listError!;
     return [...keys];
   }

@@ -18,9 +18,12 @@ class UpperCaseFormatter extends TextInputFormatter {
 }
 
 /// El alias como lo guarda el servidor: mayúsculas y espacios simples.
-String normalizeAlias(String value) => value.replaceAll(RegExp(' +'), ' ').trim().toUpperCase();
+String normalizeAlias(String value) => value.replaceAll(_spaces, ' ').trim().toUpperCase();
 
-final _forbidden = RegExp(r'[\[\]\x00-\x1f\x7f]');
+// Las dos listas son las de `normalize_api_key_alias` (migración 029). El ZWJ
+// (U+200D) se permite porque une emojis.
+final _spaces = RegExp(r'[\u0020\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+');
+final _forbidden = RegExp(r'[\[\]\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]');
 
 String repeatedAliasMessage(String alias) => 'Ya tienes una API key llamada $alias.';
 

@@ -40,6 +40,30 @@ void main() {
       }
     });
 
+    test('rechaza los mismos caracteres invisibles que el servidor', () {
+      for (final code in [
+        0x01, 0x1f, 0x7f, 0x85, 0x9f, 0x200b, 0x200e, 0x200f, 0x2028, 0x202e, 0x2060, 0x2069, 0xfeff, //
+      ]) {
+        final alias = 'CA${String.fromCharCode(code)}SA';
+        expect(check(alias), 'No se permiten corchetes [ ] ni caracteres de control.', reason: code.toRadixString(16));
+      }
+    });
+
+    test('junta en un solo espacio los mismos separadores que el servidor', () {
+      for (final code in [0x20, 0xa0, 0x1680, 0x2000, 0x200a, 0x202f, 0x205f, 0x3000]) {
+        final space = String.fromCharCode(code);
+        final reason = code.toRadixString(16);
+        expect(normalizeAlias('${space}casa$space${space}dos$space'), 'CASA DOS', reason: reason);
+        expect(check('casa${space}dos'), 'Ya tienes una API key llamada CASA DOS.', reason: reason);
+      }
+    });
+
+    test('deja el ZWJ de los emojis', () {
+      const family = '\u{1F468}\u200d\u{1F469}';
+      expect(check(family), isNull);
+      expect(normalizeAlias(family), family);
+    });
+
     test('rechaza un alias repetido, sin importar mayúsculas ni espacios', () {
       expect(check(' casa   dos '), 'Ya tienes una API key llamada CASA DOS.');
       expect(check('wallet'), 'Ya tienes una API key llamada WALLET.');

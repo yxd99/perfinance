@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
 import 'package:perfinance/core/widgets/row_actions_button.dart';
+import 'package:perfinance/features/api_keys/api_key.dart';
 import 'package:perfinance/features/api_keys/api_keys_screen.dart';
 import 'package:perfinance/features/api_keys/api_keys_service.dart';
 import 'package:perfinance/services/connectivity_sync.dart';
@@ -687,5 +688,151 @@ void main() {
     await _create(tester, 'casa');
     expect(tester.takeException(), isNull);
     expect(find.text(kSecret), findsOneWidget);
+  });
+
+  Future<void> reload(WidgetTester tester) async {
+    ProviderScope.containerOf(tester.element(find.byType(ApiKeysScreen))).invalidate(apiKeysProvider);
+    await tester.pump();
+  }
+
+  group('crear sin respuesta y sin poder comprobarlo', () {
+    const notice = 'La API key CASA quedó creada, pero no pudimos mostrártela. Rótala para obtener una nueva.';
+    const repeated = 'Ya tienes una API key llamada CASA.';
+
+    Future<FakeApiKeysService> lost(WidgetTester tester) async {
+      _phone(tester);
+      final service = FakeApiKeysService([key('OTRA')])
+        ..createError = const ApiKeyException(ApiKeyError.timeout)
+        ..createdBeforeError = true;
+      await _pump(tester, service);
+      await _openForm(tester);
+      await tester.enterText(find.byType(TextField), 'casa');
+      await tester.pump();
+      service.listError = const ApiKeyException(ApiKeyError.timeout);
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      return service;
+    }
+
+    testWidgets('si el reintento dice «repetido», avisa que quedó creada', (tester) async {
+      final service = await lost(tester);
+      service
+        ..createError = const ApiKeyException(ApiKeyError.aliasTaken)
+        ..createdBeforeError = false;
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(find.text(notice), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text(repeated), findsNothing);
+    });
+
+    testWidgets('si la lista la muestra después, avisa que quedó creada', (tester) async {
+      final service = await lost(tester);
+      service.listError = null;
+      await reload(tester);
+      await tester.pumpAndSettle();
+      expect(find.text(notice), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(service.createCalls, ['CASA']);
+    });
+
+    testWidgets('otro alias repetido conserva su error', (tester) async {
+      final service = await lost(tester);
+      service
+        ..createError = const ApiKeyException(ApiKeyError.aliasTaken)
+        ..createdBeforeError = false;
+      await tester.enterText(find.byType(TextField), 'nueva');
+      await tester.pump();
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(find.text('Ya tienes una API key llamada NUEVA.'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
+    });
+  });
+
+  group('lista desactualizada', () {
+    const stale = 'No pudimos actualizar la lista. Puede estar desactualizada.';
+
+    for (final (name, keys, held) in [
+      ('con API keys', [key('CASA')], 'CASA'),
+      ('vacía', <ApiKey>[], 'Todavía no tienes API keys'),
+    ]) {
+      testWidgets('$name: avisa sobre la lista anterior y deja reintentar', (tester) async {
+        _phone(tester);
+        final service = FakeApiKeysService(keys);
+        await _pump(tester, service);
+        expect(find.text(stale), findsNothing);
+
+        service.listError = const ApiKeyException(ApiKeyError.timeout);
+        await reload(tester);
+        await tester.pumpAndSettle();
+        expect(find.text(stale), findsOneWidget);
+        expect(find.text(held), findsOneWidget);
+        expect(tester.getTopLeft(find.text(stale)).dy, lessThan(tester.getTopLeft(find.text(held)).dy));
+
+        // Mientras vuelve a cargar no se muestra.
+        service
+          ..listError = null
+          ..listGate = Completer<void>();
+        await tester.tap(find.text('Reintentar'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(stale), findsNothing);
+        service.listGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.text(stale), findsNothing);
+      });
+
+      testWidgets('$name: el aviso no se desborda con texto grande en 360 px', (tester) async {
+        _phone(tester, width: 360, height: 640);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final service = FakeApiKeysService(keys);
+        await _pump(tester, service);
+        service.listError = const ApiKeyException(ApiKeyError.timeout);
+        await reload(tester);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text(stale), findsOneWidget);
+      });
+    }
+  });
+
+  group('lector de pantalla', () {
+    for (final typed in ['', 'CASA']) {
+      testWidgets('el campo se anuncia como «Alias» («$typed»)', (tester) async {
+        final handle = tester.ensureSemantics();
+        _phone(tester);
+        await _pump(tester, FakeApiKeysService([key('OTRA')]));
+        await _openForm(tester);
+        await tester.enterText(find.byType(TextField), typed);
+        await tester.pumpAndSettle();
+        final node = tester.getSemantics(find.descendant(of: find.byType(TextField), matching: find.byType(EditableText)));
+        expect(node.label, 'Alias');
+        expect(node.value, typed);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('cada fila de «Cómo usarla» se lee con su valor y su botón', (tester) async {
+      final handle = tester.ensureSemantics();
+      _phone(tester, height: 1400);
+      await _pump(tester, FakeApiKeysService([key('CASA')]));
+      final spoken = [
+        for (final n in tester.semantics.simulatedAccessibilityTraversal())
+          n.label.isNotEmpty ? n.label : n.tooltip,
+      ];
+      final start = spoken.indexOf('Cómo usarla'.toUpperCase()) + 1;
+      expect(spoken.sublist(start, start + 6), [
+        'URL (método POST)\n/functions/v1/log-wallet-expense',
+        'Copiar URL',
+        'Encabezado Authorization\nBearer TU_API_KEY',
+        'Copiar encabezado',
+        'Cuerpo JSON\n{"amount": "25000", "merchant": "Panadería", "card": "Nequi"}',
+        'Copiar cuerpo',
+      ]);
+      handle.dispose();
+    });
   });
 }
