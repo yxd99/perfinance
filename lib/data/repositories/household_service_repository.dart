@@ -124,17 +124,24 @@ class HouseholdServiceRepository {
   }
 
   /// Crea los básicos que nunca han existido en este teléfono. Uno eliminado
-  /// sigue siendo una fila, así que no vuelve solo.
-  Future<void> ensureBasics(String userId) async {
+  /// sigue siendo una fila, así que no vuelve solo. Devuelve si agregó alguno.
+  Future<bool> ensureBasics(String userId) async {
     final db = await _db;
-    await db.transaction((txn) async {
+    return db.transaction((txn) async {
+      var added = false;
       for (final basic in basicHouseholdServices) {
-        await txn.insert(
+        final service = _basic(userId, basic);
+        final existing = await txn.query(
           tableHouseholdServices,
-          _newRow(_basic(userId, basic)),
-          conflictAlgorithm: ConflictAlgorithm.ignore,
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [service.id],
         );
+        if (existing.isNotEmpty) continue;
+        await txn.insert(tableHouseholdServices, _newRow(service));
+        added = true;
       }
+      return added;
     });
   }
 

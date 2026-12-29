@@ -28,6 +28,7 @@ import 'package:perfinance/data/repositories/receivable_repository.dart';
 import 'package:perfinance/data/repositories/mirrored_debt_repository.dart';
 import 'package:perfinance/features/auth/auth_service.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payments_provider.dart';
+import 'package:perfinance/features/household_services/household_services_provider.dart';
 import 'package:perfinance/features/credit_cards/credit_card_payments_provider.dart';
 import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
 import 'package:perfinance/features/dashboard/dashboard_provider.dart';
@@ -212,6 +213,11 @@ class SyncService {
 
     await _push(userId);
     await _pull(userId);
+    // Los básicos se crean solo después de bajar la nube, así un teléfono nuevo
+    // no pisa los servicios que se editaron en otro.
+    if (await _ref.read(householdServiceRepositoryProvider).ensureBasics(userId)) {
+      await _push(userId);
+    }
     await setLastSync(DateTime.now());
 
     _ref.invalidate(expensesListProvider);
@@ -226,7 +232,7 @@ class SyncService {
     _ref.invalidate(dashboardUsageProvider);
     _ref.invalidate(dashboardComparisonProvider);
     _ref.invalidate(dashboardAutomaticPaymentsSummaryProvider);
-    _ref.invalidate(pendingChangesCountProvider);
+    refreshServices(_ref.invalidate);
   }
 
   void _reportPushError(

@@ -13,6 +13,7 @@ import 'package:perfinance/features/auth/account_service.dart';
 import 'package:perfinance/features/auth/auth_service.dart';
 import 'package:perfinance/features/more/delete_account_dialog.dart';
 import 'package:perfinance/features/more/account_screen.dart';
+import 'package:perfinance/features/household_services/household_services_screen.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payments_screen.dart';
 import 'package:perfinance/features/credit_cards/credit_cards_screen.dart';
 import 'package:perfinance/features/onboarding/onboarding_screen.dart';
@@ -157,6 +158,12 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                   title: 'Me deben',
                   subtitle: 'Dinero que prestaste',
                   onTap: () => _openSection('Me deben', const ReceivablesScreen()),
+                ),
+                _NavRow(
+                  icon: CupertinoIcons.house,
+                  title: 'Servicios del hogar',
+                  subtitle: 'Energía, agua, gas, internet y más',
+                  onTap: () => _openSection('Servicios del hogar', const HouseholdServicesScreen()),
                 ),
                 _NavRow(
                   icon: CupertinoIcons.repeat,
