@@ -4,10 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
 import 'package:perfinance/core/widgets/paid_stamp.dart';
+import 'package:perfinance/data/database/app_database.dart';
+import 'package:perfinance/data/database/database_provider.dart';
 import 'package:perfinance/data/models/debt.dart';
+import 'package:perfinance/features/auth/auth_provider.dart';
 import 'package:perfinance/features/debts/debts_provider.dart';
 import 'package:perfinance/features/debts/debts_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
+
+import '../payments/payment_flow_support.dart';
 
 Debt _debt(String id, String name, DebtStatus status, {DateTime? due}) => Debt(
   id: id,
@@ -19,8 +25,9 @@ Debt _debt(String id, String name, DebtStatus status, {DateTime? due}) => Debt(
   status: status,
 );
 
-Widget _app(List<DebtWithPaid> list) => ProviderScope(
+Widget _app(List<DebtWithPaid> list, {List<Override> overrides = const []}) => ProviderScope(
   overrides: [
+    ...overrides,
     debtsListProvider.overrideWith((ref) async => list.map((e) => e.debt).toList()),
     filteredDebtsWithPaidProvider.overrideWith((ref) async {
       // Respeta el filtro elegido para comprobar que el control lo cambia.
@@ -106,7 +113,29 @@ void main() {
   });
 
   testWidgets('las acciones de una deuda están a la vista, sin mantener presionado', (tester) async {
-    await tester.pumpWidget(_app([active]));
+    // «Marcar como pagada» lee el saldo de la base para pagar lo que falta.
+    final db = await openWidgetTestDatabase();
+    await db.insert(tableDebts, {
+      'id': 'a',
+      'user_id': 'u1',
+      'name': 'Moto',
+      'total_amount': 100000,
+      'number_of_installments': 4,
+      'due_date': '2099-12-31',
+      'status': 'active',
+      'sync_status': 'synced',
+    });
+    await tester.pumpWidget(
+      _app(
+        [active],
+        overrides: [
+          databaseProvider.overrideWith((ref) async => db),
+          authStateProvider.overrideWith(
+            (ref) => Stream.value(const User(id: 'u1', appMetadata: {}, userMetadata: {}, aud: '', createdAt: '')),
+          ),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
 
     for (final ink in tester.widgetList<InkWell>(find.byType(InkWell))) {
@@ -118,7 +147,8 @@ void main() {
     expect(find.text('Editar'), findsOneWidget);
     await tester.tap(find.text('Marcar como pagada'));
     await tester.pumpAndSettle();
-    expect(find.text('¿Marcar «Moto» como pagada?'), findsOneWidget);
+    expect(find.text('¿Pagar lo que falta?'), findsOneWidget);
+    expect(find.text(r'Pagar $100.000'), findsOneWidget);
   });
 }
 

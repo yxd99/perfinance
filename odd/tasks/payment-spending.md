@@ -21,8 +21,8 @@ Out of scope: income, export email, advisor chat, other edge functions, handling
 
 - [x] T1 S2,S5,S7 Migration in `perfinance-supabase` · delegated `backend` · `7ceb6d2` on `yxd99/payment-spending` (local)
 - [x] T2 S2,S4,S5,S7,S10 Local data and sync · delegated `mobile` · `54b8d16`
-- [x] T3 S1,S5,S6,S9 Month calculation and payments provider · delegated `mobile` · T3HASH
-- [ ] T4 S2,S3,S4,S5,S7,S9 Payment screens · delegated `mobile` · pending
+- [x] T3 S1,S5,S6,S9 Month calculation and payments provider · delegated `mobile` · `eaceafd`
+- [x] T4 S2,S3,S4,S5,S7,S9 Payment screens · delegated `mobile` · done, see L13
 - [ ] T5 S1,S6,S8 Month and Egresos screens · delegated `mobile` · pending
 - [ ] T6 all · independent `reviewer` + `qa`, full suite and analyzer · pending
 
@@ -34,7 +34,7 @@ Follow `CLAUDE.md`. UI copy in neutral Colombian Spanish with "tú"; code commen
 
 ### T1 Migration
 
-- Outcome: the next free migration number (029 was free on 2026-12-25 in every local worktree, but the `yxd99/api-keys` work may take it; recheck) adds nullable columns, all additive:
+- Outcome: migration 030 (029 belongs to `yxd99/api-keys`, see L13) adds nullable columns, all additive:
   - `card_payments.payment_method_id UUID NULL`, `card_payments.is_adjustment BOOLEAN NOT NULL DEFAULT false`
   - `debt_payments.payment_method_id UUID NULL`
   - `deleted_at TIMESTAMPTZ NULL` on `credit_cards`, `debts` and `receivables`
@@ -100,4 +100,5 @@ Follow `CLAUDE.md`. UI copy in neutral Colombian Spanish with "tú"; code commen
 - L10 2026-12-25 T1 done: migration 029. `run.sh` and `test-admin-db.sh` pass; 61 function tests pass with `--no-check` (type checking already failed on `main`: unresolved `@supabase/supabase-js`). Scope addition by the lead, needed because deleted rows now stay in their tables: `receivable_lookup.ts` and three card queries in `financial-advisor` ignore rows with `deleted_at`. Release order: apply 029, deploy `send-receivable-notification`, `financial-advisor` and the functions that use `waiting_processor.ts`, then release the app. Each remote step needs the user's authorization. Installed app versions show a deleted card as inactive and a deleted debt as hidden.
 - L11 2026-12-26 T2 done: schema 17, soft delete, account on payments, push and pull. RED reported by the builder (migration_v17 +1 -4; the other new files did not compile). Run by the lead: full suite 696 pass (652 before), analyzer keeps the same 9 infos. Untested: the push loops and pull mapping inside `SyncService`, an upgrade on a real device, sync against a server with 029. `pubspec.lock` changed locally from a run without `--no-pub`; left out of the commit.
 - L12 2026-12-26 T3 done: `Movement`, `paymentsProvider`, Gastado and Pagado in `computeMonthSpend`. RED reported by the builder (did not compile). Run by the lead: full suite 721 pass, analyzer unchanged. The design sample adds up as drawn. Builder choices accepted: adjustments are not movements; fallback labels "Cuenta eliminada" and "Tarjeta eliminada" (accounts are really deleted, so their name is lost). Provider refreshes have no test. Until T5 a month with only debt payments still says there are no expenses.
+- L13 2026-12-29 T4 done: one payment sheet for cards and debts (new, edit, delete), account in both histories, adjustments marked, delete copy says payments are kept. RED reported by the builder, mostly compile failures. Run by the lead: full suite 748 pass, analyzer 8 infos (9 before). Builder choices accepted: "Pagar" on a debt with nothing left keeps the old confirmation and records nothing; "Pagar cuota" prefills the smaller of installment and remaining. Migration renumbered from 029 to 030 because `yxd99/api-keys` uses 029; read 029 in L10 and L11 as 030. `run.sh` and `test-admin-db.sh` pass alone, and `run.sh` passes with both migrations together in a scratch copy. Merge conflicts expected with that branch in `docs/db-contract.md`, `stub.sql` and `fixtures_before.sql`. Not tested on a device.
 - Risk: items 1 and 3 (stored data and sync contract). Independent verification required.

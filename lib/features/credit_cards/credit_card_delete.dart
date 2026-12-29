@@ -22,7 +22,7 @@ Future<bool> confirmAndDeleteCard(BuildContext context, CreditCard card) async {
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Eliminar tarjeta'),
-      content: Text('¿Eliminar "${card.alias}"? Los pagos de esta tarjeta se quitarán al sincronizar.'),
+      content: Text('¿Eliminar "${card.alias}"? Los pagos que registraste se conservan.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
         FilledButton(

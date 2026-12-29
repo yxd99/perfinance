@@ -1,5 +1,5 @@
 {
-  "lastMigration": "029",
+  "lastMigration": "030",
   "tables": {
     "automatic_payments": ["id", "user_id", "payment_type", "payment_ref", "amount", "description", "next_run_date", "created_at", "updated_at", "payment_day_of_month", "frequency", "status"],
     "card_payments": ["id", "card_id", "amount", "date", "created_at", "updated_at", "payment_method_id", "is_adjustment"],

@@ -5,6 +5,7 @@ import 'package:perfinance/core/theme/app_colors.dart';
 import 'package:perfinance/core/widgets/inset_add_row.dart';
 import 'package:perfinance/features/accounts/account_hue_provider.dart';
 import 'package:perfinance/features/expenses/widgets/account_note_chip.dart';
+import 'package:perfinance/features/payments/payment_history_row.dart';
 
 /// Llave del campo «Cuenta» del formulario de egreso.
 const accountFieldKey = ValueKey('expense-account-field');
@@ -34,6 +35,11 @@ class AccountChoice {
 
 /// Pedido de crear una cuenta nueva desde la hoja.
 enum AccountPickerAdd { card, savings }
+
+/// Se eligió «Sin cuenta», distinto de cerrar la hoja sin elegir.
+class NoAccountChoice {
+  const NoAccountChoice();
+}
 
 String _fold(String s) {
   const from = 'áàäâéèëêíìïîóòöôúùüûñ';
@@ -125,26 +131,49 @@ class AccountField extends ConsumerWidget {
 
 /// Hoja «¿Con qué pagaste?»: las cuentas agrupadas en tarjetas de crédito y
 /// cuentas de ahorro, con buscador cuando son muchas. Devuelve la
-/// [AccountChoice] elegida, un [AccountPickerAdd] para crear una, o null.
+/// [AccountChoice] elegida, un [AccountPickerAdd] para crear una,
+/// [NoAccountChoice] si [showNoAccount] y se eligió «Sin cuenta», o null.
 Future<Object?> showAccountPicker(
   BuildContext context, {
   required List<AccountChoice> options,
   AccountChoice? selected,
+  String title = '¿Con qué pagaste?',
+  String? footnote,
+  bool showCards = true,
+  bool showNoAccount = false,
 }) {
   return showModalBottomSheet<Object>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => _AccountPickerSheet(options: options, selected: selected),
+    builder: (_) => _AccountPickerSheet(
+      options: options,
+      selected: selected,
+      title: title,
+      footnote: footnote,
+      showCards: showCards,
+      showNoAccount: showNoAccount,
+    ),
   );
 }
 
 class _AccountPickerSheet extends ConsumerStatefulWidget {
-  const _AccountPickerSheet({required this.options, required this.selected});
+  const _AccountPickerSheet({
+    required this.options,
+    required this.selected,
+    required this.title,
+    required this.footnote,
+    required this.showCards,
+    required this.showNoAccount,
+  });
 
   final List<AccountChoice> options;
   final AccountChoice? selected;
+  final String title;
+  final String? footnote;
+  final bool showCards;
+  final bool showNoAccount;
 
   @override
   ConsumerState<_AccountPickerSheet> createState() => _AccountPickerSheetState();
@@ -177,7 +206,7 @@ class _AccountPickerSheetState extends ConsumerState<_AccountPickerSheet> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Semantics(header: true, child: Text('¿Con qué pagaste?', style: t.titleLarge)),
+                    child: Semantics(header: true, child: Text(widget.title, style: t.titleLarge)),
                   ),
                   TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
                 ],
@@ -187,7 +216,7 @@ class _AccountPickerSheetState extends ConsumerState<_AccountPickerSheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 child: CupertinoSearchTextField(
-                  placeholder: 'Buscar tarjeta o cuenta',
+                  placeholder: widget.showCards ? 'Buscar tarjeta o cuenta' : 'Buscar cuenta',
                   padding: const EdgeInsetsDirectional.fromSTEB(6, 12, 6, 12),
                   backgroundColor: c.track,
                   itemColor: c.textMuted,
@@ -210,7 +239,7 @@ class _AccountPickerSheetState extends ConsumerState<_AccountPickerSheet> {
                         style: t.bodyLarge?.copyWith(color: c.textMuted),
                       ),
                     ),
-                  if (!searching || cards.isNotEmpty)
+                  if (widget.showCards && (!searching || cards.isNotEmpty))
                     _Section(
                       title: 'TARJETAS DE CRÉDITO',
                       choices: cards,
@@ -225,6 +254,13 @@ class _AccountPickerSheetState extends ConsumerState<_AccountPickerSheet> {
                       selected: widget.selected,
                       addLabel: searching ? null : 'Agregar cuenta de ahorro',
                       onAdd: () => Navigator.pop(context, AccountPickerAdd.savings),
+                      showNoAccount: widget.showNoAccount && !searching,
+                      noAccountSelected: widget.selected == null,
+                    ),
+                  if (widget.footnote != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                      child: Text(widget.footnote!, style: t.bodySmall?.copyWith(color: c.textMuted)),
                     ),
                 ],
               ),
@@ -243,8 +279,12 @@ class _Section extends ConsumerWidget {
     required this.selected,
     required this.addLabel,
     required this.onAdd,
+    this.showNoAccount = false,
+    this.noAccountSelected = false,
   });
 
+  final bool showNoAccount;
+  final bool noAccountSelected;
   final String title;
   final List<AccountChoice> choices;
   final AccountChoice? selected;
@@ -257,6 +297,7 @@ class _Section extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
     final rows = <Widget>[
       for (final a in choices) _ChoiceRow(choice: a, selected: a == selected),
+      if (showNoAccount) _NoAccountRow(selected: noAccountSelected),
       if (addLabel != null) InsetAddRow(label: addLabel!, onTap: onAdd),
     ];
     return Column(
@@ -321,6 +362,50 @@ class _ChoiceRow extends ConsumerWidget {
                     choice.label,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color: c.ink,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                  ),
+                ),
+                if (selected) Icon(CupertinoIcons.checkmark_alt, size: 20, color: c.accent),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NoAccountRow extends StatelessWidget {
+  const _NoAccountRow({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    void choose() => Navigator.pop(context, const NoAccountChoice());
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Sin cuenta',
+      onTap: choose,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: choose,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                const NoAccountChip(),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Sin cuenta',
                     style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                           color: c.ink,
                           fontWeight: selected ? FontWeight.w600 : FontWeight.w400,

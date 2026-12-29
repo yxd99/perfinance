@@ -27,7 +27,13 @@ import 'package:perfinance/features/credit_cards/credit_card_payments_provider.d
 import 'package:perfinance/features/dashboard/dashboard_provider.dart';
 import 'package:perfinance/features/credit_cards/widgets/card_inset_group.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
+import 'package:perfinance/features/expenses/movement.dart';
+import 'package:perfinance/features/expenses/widgets/account_note_chip.dart';
 import 'package:perfinance/features/expenses/payments_provider.dart';
+import 'package:perfinance/features/payments/payment_changes.dart';
+import 'package:perfinance/features/payments/payment_history_row.dart';
+import 'package:perfinance/features/payments/payment_sheet.dart';
+import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:perfinance/services/card_debt_reconciliation_service.dart';
 import 'package:perfinance/services/credit_card_lifecycle_service.dart';
 import 'package:perfinance/services/min_payment_service.dart';
@@ -196,6 +202,8 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
     final hideValues = ref.watch(hideValuesProvider).value ?? false;
     final asyncPayments = ref.watch(filteredCardPaymentsByCardProvider(widget.card.id));
     final selectedPaymentFilter = ref.watch(selectedCardPaymentDateFilterProvider(widget.card.id));
+    final methods = ref.watch(paymentMethodsListProvider).valueOrNull;
+    final accounts = methods == null ? null : {for (final m in methods) m.id: m.name};
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.card.alias),
@@ -320,8 +328,9 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
                   else
                     for (final p in payments)
                       _PaymentRow(
+                        payment: p,
                         amount: '\$${formatCurrencyDisplay(p.amount, hideValues)}',
-                        date: formatDisplayDate(p.date.toLocal()),
+                        accounts: accounts,
                         onEdit: () => _editPayment(context, p),
                         onDelete: () => _deletePayment(context, p),
                       ),
@@ -497,53 +506,14 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
     }
   }
 
+  /// La hoja ya refresca los providers; aquí solo lo que esta pantalla guarda.
+  void _afterPaymentChange() {
+    if (mounted) _refreshMinStatus();
+  }
+
   Future<void> _registerPayment(BuildContext context) async {
-    final amountC = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Registrar pago'),
-        content: CurrencyTextField(
-          controller: amountC,
-          decoration: const InputDecoration(labelText: 'Monto'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () {
-              if (amountC.text.trim().isNotEmpty) Navigator.pop(ctx, true);
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || amountC.text.trim().isEmpty) return;
-    final amount = parseCurrency(amountC.text);
-    if (amount == null || amount <= 0) return;
-    final payRepo = ref.read(cardPaymentRepositoryProvider);
-    try {
-      await payRepo.insert(CardPayment(
-        id: const Uuid().v4(),
-        cardId: widget.card.id,
-        amount: amount,
-        date: DateTime.now(),
-      ));
-    } catch (e, st) {
-      ErrorReporter.capture(e, st, operation: 'credit_cards.register_payment', details: {'card_id': widget.card.id});
-      _showSaveError('No pudimos registrar el pago. Prueba de nuevo.');
-      return;
-    }
-    if (mounted) {
-      _refreshMinStatus();
-      ref.invalidate(dashboardDebtProvider);
-      ref.invalidate(dashboardMinPaymentSummaryProvider);
-      ref.invalidate(cardPaymentsByCardProvider(widget.card.id));
-      ref.invalidate(paymentsProvider);
-      ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
-            (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'credit_cards.push'),
-          );
-    }
+    await showNewPaymentSheet(context, kind: MovementKind.cardPayment, parentId: widget.card.id);
+    _afterPaymentChange();
   }
 
   Future<void> _validateCurrentDebt(BuildContext context) async {
@@ -588,6 +558,7 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
             cardId: widget.card.id,
             amount: decision.reconciliation.delta,
             date: DateTime.now(),
+            isAdjustment: true,
           ),
         );
       }
@@ -618,135 +589,26 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
   }
 
   Future<void> _editPayment(BuildContext context, CardPayment payment) async {
-    final amountC = TextEditingController(text: formatCurrency(payment.amount));
-    DateTime selectedDate = payment.date.toLocal();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Editar pago'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CurrencyTextField(
-                controller: amountC,
-                decoration: const InputDecoration(labelText: 'Monto'),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                icon: const Icon(CupertinoIcons.calendar, size: 18),
-                label: Text(formatDisplayDate(selectedDate)),
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate: selectedDate,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime.now(),
-                  );
-                  if (picked != null) setDialogState(() => selectedDate = picked);
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(
-              onPressed: () {
-                if (amountC.text.trim().isNotEmpty) Navigator.pop(ctx, true);
-              },
-              child: const Text('Guardar'),
-            ),
-          ],
-        ),
-      ),
+    await showEditPaymentSheet(
+      context,
+      kind: MovementKind.cardPayment,
+      parentId: widget.card.id,
+      paymentId: payment.id,
     );
-    if (ok != true || amountC.text.trim().isEmpty) return;
-    final amount = parseCurrency(amountC.text);
-    if (amount == null || amount <= 0) return;
-
-    // Task 5.5: detect boundary cross before saving
-    final now = DateTime.now();
-    final configRepo = ref.read(minPaymentConfigRepositoryProvider);
-    final config = await configRepo.getForCardAndMonth(widget.card.id, now.year, now.month);
-    if (config != null) {
-      final clampedDay = clampEffectiveDay(config.effectiveDay, now.year, now.month);
-      final cutoff = DateTime(now.year, now.month, clampedDay);
-      final oldBeforeCutoff = payment.date.toLocal().isBefore(cutoff);
-      final newBeforeCutoff = selectedDate.isBefore(cutoff);
-      if (oldBeforeCutoff != newBeforeCutoff && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Cambiaste la fecha de este pago — esto afecta el progreso del pago mínimo.',
-            ),
-          ),
-        );
-      }
-    }
-
-    final payRepo = ref.read(cardPaymentRepositoryProvider);
-    try {
-      await payRepo.update(CardPayment(
-        id: payment.id,
-        cardId: payment.cardId,
-        amount: amount,
-        date: selectedDate,
-      ));
-    } catch (e, st) {
-      ErrorReporter.capture(e, st, operation: 'credit_cards.edit_payment', details: {'payment_id': payment.id});
-      _showSaveError('No pudimos guardar el pago. Prueba de nuevo.');
-      return;
-    }
-    if (!mounted) return;
-    _refreshMinStatus();
-    ref.invalidate(dashboardDebtProvider);
-    ref.invalidate(dashboardMinPaymentSummaryProvider);
-    ref.invalidate(cardPaymentsByCardProvider(widget.card.id));
-    ref.invalidate(paymentsProvider);
-    ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
-          (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'credit_cards.push'),
-        );
+    _afterPaymentChange();
   }
 
   Future<void> _deletePayment(BuildContext context, CardPayment payment) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar pago'),
-        content: Text(
-          '¿Eliminar el pago de \$${formatCurrency(payment.amount)} del ${formatDisplayDate(payment.date.toLocal())}?',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: ctx.colors.danger,
-              foregroundColor: ctx.colors.onDanger,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
+    final deleted = await confirmAndDeletePayment(
+      context,
+      kind: MovementKind.cardPayment,
+      parentId: widget.card.id,
+      paymentId: payment.id,
+      amount: payment.amount,
+      date: payment.date.toLocal(),
     );
-    if (ok != true) return;
-    final payRepo = ref.read(cardPaymentRepositoryProvider);
-    try {
-      await payRepo.markPendingDelete(payment.id);
-    } catch (e, st) {
-      ErrorReporter.capture(e, st, operation: 'credit_cards.delete_payment', details: {'payment_id': payment.id});
-      _showSaveError('No pudimos eliminar el pago. Prueba de nuevo.');
-      return;
-    }
-    if (!mounted) return;
-    _refreshMinStatus();
-    ref.invalidate(dashboardDebtProvider);
-    ref.invalidate(dashboardMinPaymentSummaryProvider);
-    ref.invalidate(cardPaymentsByCardProvider(widget.card.id));
-    ref.invalidate(paymentsProvider);
-    ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
-          (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'credit_cards.push'),
-        );
+    if (deleted == false) _showSaveError('No pudimos eliminar el pago. Prueba de nuevo.');
+    if (deleted == true) _afterPaymentChange();
   }
 }
 
@@ -841,67 +703,64 @@ class _CardSummary extends StatelessWidget {
 }
 
 /// Fila de un pago con su menú de editar y eliminar.
-class _PaymentRow extends StatelessWidget {
+class _PaymentRow extends ConsumerWidget {
   const _PaymentRow({
+    required this.payment,
     required this.amount,
-    required this.date,
+    required this.accounts,
     required this.onEdit,
     required this.onDelete,
   });
 
+  final CardPayment payment;
   final String amount;
-  final String date;
+
+  /// Nombres de las cuentas; null mientras cargan.
+  final Map<String, String>? accounts;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final t = Theme.of(context).textTheme;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 56),
-      child: Padding(
-        padding: const EdgeInsets.only(left: 16, right: 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    amount,
-                    style: t.titleSmall?.copyWith(color: c.ink, fontWeight: FontWeight.w700, fontFeatures: kTabularFigures),
-                  ),
-                  Text(date, style: t.bodySmall?.copyWith(color: c.textMuted)),
-                ],
-              ),
+    final accountId = payment.paymentMethodId;
+    final source = payment.isAdjustment
+        ? 'Ajuste de saldo, no cuenta en el mes'
+        : paymentSourceText(accountId, accounts);
+    return PaymentHistoryRow(
+      chip: payment.isAdjustment
+          ? null
+          : accountId == null
+          ? const NoAccountChip()
+          : AccountNoteChip(color: ref.accountHue(context, accountId)),
+      title: Text(
+        amount,
+        style: t.titleSmall?.copyWith(color: c.ink, fontWeight: FontWeight.w700, fontFeatures: kTabularFigures),
+      ),
+      subtitle: [formatDisplayDate(payment.date.toLocal()), ?source].join(' · '),
+      trailing: PopupMenuButton<_PaymentAction>(
+        tooltip: 'Acciones del pago de $amount',
+        icon: Icon(CupertinoIcons.ellipsis, color: c.textMuted),
+        onSelected: (action) => action == _PaymentAction.edit ? onEdit() : onDelete(),
+        itemBuilder: (_) => [
+          const PopupMenuItem(
+            value: _PaymentAction.edit,
+            child: ListTile(
+              leading: Icon(CupertinoIcons.pencil),
+              title: Text('Editar'),
+              contentPadding: EdgeInsets.zero,
             ),
-            PopupMenuButton<_PaymentAction>(
-              tooltip: 'Opciones del pago',
-              icon: Icon(CupertinoIcons.ellipsis, color: c.textMuted),
-              onSelected: (action) => action == _PaymentAction.edit ? onEdit() : onDelete(),
-              itemBuilder: (_) => [
-                const PopupMenuItem(
-                  value: _PaymentAction.edit,
-                  child: ListTile(
-                    leading: Icon(CupertinoIcons.pencil),
-                    title: Text('Editar'),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-                PopupMenuItem(
-                  value: _PaymentAction.delete,
-                  child: ListTile(
-                    leading: Icon(CupertinoIcons.delete, color: c.danger),
-                    title: Text('Eliminar', style: TextStyle(color: c.danger)),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-              ],
+          ),
+          PopupMenuItem(
+            value: _PaymentAction.delete,
+            child: ListTile(
+              leading: Icon(CupertinoIcons.delete, color: c.danger),
+              title: Text('Eliminar', style: TextStyle(color: c.danger)),
+              contentPadding: EdgeInsets.zero,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

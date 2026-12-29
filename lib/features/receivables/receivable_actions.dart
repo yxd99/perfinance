@@ -22,7 +22,7 @@ void _pushInBackground(ProviderContainer container) {
       );
 }
 
-/// Pide confirmar y elimina el deudor con todo su historial. Devuelve true
+/// Pide confirmar y elimina el deudor; sus cobros se conservan. Devuelve true
 /// solo si quedó eliminado.
 Future<bool> confirmAndDeleteReceivable(BuildContext context, Receivable receivable) async {
   final container = ProviderScope.containerOf(context, listen: false);
@@ -31,7 +31,7 @@ Future<bool> confirmAndDeleteReceivable(BuildContext context, Receivable receiva
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Eliminar deudor'),
-      content: Text('¿Eliminas a "${receivable.debtorName}" y todo su historial de cobros? No se puede deshacer.'),
+      content: Text('¿Eliminas a "${receivable.debtorName}"? Los cobros que registraste se conservan. No se puede deshacer.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
         FilledButton(
