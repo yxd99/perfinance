@@ -52,4 +52,32 @@ void main() {
       expect(calls, isEmpty);
     });
   }
+
+  testWidgets('hoja de Android con texto grande en 360×640: se desplaza y todo se alcanza', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final calls = <String>[];
+    const labels = ['Editar alias', 'Rotar API key', 'Eliminar'];
+    await tester.pumpWidget(_app(
+      RowActionsButton(
+        title: 'AUTOMATIZACIÓN DEL BANCO',
+        actions: [for (final l in labels) RowAction(label: l, onSelected: () => calls.add(l))],
+      ),
+    ));
+
+    for (final label in [...labels, 'Cancelar']) {
+      await tester.tap(find.byType(IconButton));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+    }
+    expect(calls, labels);
+  });
 }

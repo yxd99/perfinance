@@ -108,7 +108,7 @@ void main() {
         Expense(id: 'w', userId: 'u', amount: 1, date: DateTime(2026, 12, 1), paymentType: 'credit_card', paymentRef: 'visa', description: '[Wallet]: Éxito'),
       ], names: _names).single;
       expect(m.label, 'Éxito');
-      expect(m.fromWallet, isTrue);
+      expect(m.keyAlias, 'Wallet');
     });
   });
 

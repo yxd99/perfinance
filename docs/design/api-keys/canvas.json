@@ -1,0 +1,387 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-26T03:58:22Z"
+ },
+ "title": "PerFinance API keys",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Más: entrada API keys"
+  },
+  "Wallet.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Apple Wallet adaptada"
+  },
+  "Lista.dc.html": {
+   "x": 0,
+   "y": 1184,
+   "w": 390,
+   "h": 844,
+   "title": "Con API keys"
+  },
+  "ListaSinDatos.dc.html": {
+   "x": 470,
+   "y": 1184,
+   "w": 390,
+   "h": 844,
+   "title": "Key heredada y key nueva sin usar"
+  },
+  "Vacia.dc.html": {
+   "x": 940,
+   "y": 1184,
+   "w": 390,
+   "h": 844,
+   "title": "Vacía"
+  },
+  "Limite.dc.html": {
+   "x": 1410,
+   "y": 1184,
+   "w": 390,
+   "h": 844,
+   "title": "Límite: 10 + la heredada"
+  },
+  "Cargando.dc.html": {
+   "x": 1880,
+   "y": 1184,
+   "w": 390,
+   "h": 844,
+   "title": "Cargando"
+  },
+  "SinConexion.dc.html": {
+   "x": 2350,
+   "y": 1184,
+   "w": 390,
+   "h": 844,
+   "title": "Sin conexión"
+  },
+  "ErrorCarga.dc.html": {
+   "x": 2820,
+   "y": 1184,
+   "w": 390,
+   "h": 844,
+   "title": "Error al cargar"
+  },
+  "CrearPrueba.dc.html": {
+   "x": 0,
+   "y": 2368,
+   "w": 390,
+   "h": 844,
+   "title": "Prueba escribir (toca Play)",
+   "is_interactive": true
+  },
+  "CrearValido.dc.html": {
+   "x": 470,
+   "y": 2368,
+   "w": 390,
+   "h": 844,
+   "title": "Con teclado y vista previa"
+  },
+  "Errores.dc.html": {
+   "x": 940,
+   "y": 2368,
+   "w": 390,
+   "h": 1040,
+   "title": "Errores de validación"
+  },
+  "Creando.dc.html": {
+   "x": 1410,
+   "y": 2368,
+   "w": 390,
+   "h": 844,
+   "title": "Creando"
+  },
+  "CrearFalla.dc.html": {
+   "x": 1880,
+   "y": 2368,
+   "w": 390,
+   "h": 844,
+   "title": "Falló al crear"
+  },
+  "CrearLimite.dc.html": {
+   "x": 2350,
+   "y": 2368,
+   "w": 390,
+   "h": 844,
+   "title": "El servidor dice: límite alcanzado"
+  },
+  "CrearRepetido.dc.html": {
+   "x": 2820,
+   "y": 2368,
+   "w": 390,
+   "h": 844,
+   "title": "El servidor dice: alias en uso"
+  },
+  "Secreto.dc.html": {
+   "x": 0,
+   "y": 3552,
+   "w": 390,
+   "h": 844,
+   "title": "Recién creada, sin copiar"
+  },
+  "SecretoCopiado.dc.html": {
+   "x": 470,
+   "y": 3552,
+   "w": 390,
+   "h": 844,
+   "title": "Ya copiada"
+  },
+  "SecretoSalir.dc.html": {
+   "x": 940,
+   "y": 3552,
+   "w": 390,
+   "h": 844,
+   "title": "Listo sin haber copiado"
+  },
+  "SecretoRotada.dc.html": {
+   "x": 1410,
+   "y": 3552,
+   "w": 390,
+   "h": 844,
+   "title": "Después de rotar"
+  },
+  "Acciones.dc.html": {
+   "x": 0,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Menú de la fila"
+  },
+  "Editar.dc.html": {
+   "x": 470,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Editar alias"
+  },
+  "EditarFalla.dc.html": {
+   "x": 940,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Falló al guardar"
+  },
+  "NoExiste.dc.html": {
+   "x": 1410,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "La key ya no existe"
+  },
+  "Rotar.dc.html": {
+   "x": 1880,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Confirmar rotación"
+  },
+  "Rotando.dc.html": {
+   "x": 2350,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Rotando"
+  },
+  "RotarFalla.dc.html": {
+   "x": 2820,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Falló la rotación"
+  },
+  "Eliminar.dc.html": {
+   "x": 3290,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Confirmar eliminación"
+  },
+  "Eliminando.dc.html": {
+   "x": 3760,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Eliminando"
+  },
+  "EliminarFalla.dc.html": {
+   "x": 4230,
+   "y": 4736,
+   "w": 390,
+   "h": 844,
+   "title": "Falló la eliminación"
+  },
+  "Egresos.dc.html": {
+   "x": 0,
+   "y": 5920,
+   "w": 390,
+   "h": 844,
+   "title": "Lista de egresos"
+  },
+  "Egresos360.dc.html": {
+   "x": 470,
+   "y": 5920,
+   "w": 360,
+   "h": 780,
+   "title": "360 px, alias largos"
+  },
+  "MasOscuro.dc.html": {
+   "x": 0,
+   "y": 7104,
+   "w": 390,
+   "h": 844,
+   "title": "Más"
+  },
+  "ListaOscuro.dc.html": {
+   "x": 470,
+   "y": 7104,
+   "w": 390,
+   "h": 844,
+   "title": "Lista"
+  },
+  "CrearOscuro.dc.html": {
+   "x": 940,
+   "y": 7104,
+   "w": 390,
+   "h": 844,
+   "title": "Crear"
+  },
+  "SecretoOscuro.dc.html": {
+   "x": 1410,
+   "y": 7104,
+   "w": 390,
+   "h": 844,
+   "title": "Secreto"
+  },
+  "RotarOscuro.dc.html": {
+   "x": 1880,
+   "y": 7104,
+   "w": 390,
+   "h": 844,
+   "title": "Confirmar rotación"
+  },
+  "WalletOscuro.dc.html": {
+   "x": 2350,
+   "y": 7104,
+   "w": 390,
+   "h": 844,
+   "title": "Apple Wallet"
+  },
+  "EgresosOscuro.dc.html": {
+   "x": 2820,
+   "y": 7104,
+   "w": 390,
+   "h": 844,
+   "title": "Egresos"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Wallet.dc.html",
+  "Lista.dc.html",
+  "ListaSinDatos.dc.html",
+  "Vacia.dc.html",
+  "Limite.dc.html",
+  "Cargando.dc.html",
+  "SinConexion.dc.html",
+  "ErrorCarga.dc.html",
+  "CrearPrueba.dc.html",
+  "CrearValido.dc.html",
+  "Errores.dc.html",
+  "Creando.dc.html",
+  "CrearFalla.dc.html",
+  "CrearLimite.dc.html",
+  "CrearRepetido.dc.html",
+  "Secreto.dc.html",
+  "SecretoCopiado.dc.html",
+  "SecretoSalir.dc.html",
+  "SecretoRotada.dc.html",
+  "Acciones.dc.html",
+  "Editar.dc.html",
+  "EditarFalla.dc.html",
+  "NoExiste.dc.html",
+  "Rotar.dc.html",
+  "Rotando.dc.html",
+  "RotarFalla.dc.html",
+  "Eliminar.dc.html",
+  "Eliminando.dc.html",
+  "EliminarFalla.dc.html",
+  "Egresos.dc.html",
+  "Egresos360.dc.html",
+  "MasOscuro.dc.html",
+  "ListaOscuro.dc.html",
+  "CrearOscuro.dc.html",
+  "SecretoOscuro.dc.html",
+  "RotarOscuro.dc.html",
+  "WalletOscuro.dc.html",
+  "EgresosOscuro.dc.html"
+ ],
+ "notes": {
+  "t0": {
+   "x": 0,
+   "y": -240,
+   "text": "1. Entrada",
+   "kind": "title1",
+   "maxW": 1200
+  },
+  "t1": {
+   "x": 0,
+   "y": 944,
+   "text": "2. Lista de API keys",
+   "kind": "title1",
+   "maxW": 3210
+  },
+  "t2": {
+   "x": 0,
+   "y": 2128,
+   "text": "3. Crear",
+   "kind": "title1",
+   "maxW": 3210
+  },
+  "t3": {
+   "x": 0,
+   "y": 3312,
+   "text": "4. El secreto, una sola vez",
+   "kind": "title1",
+   "maxW": 1800
+  },
+  "t4": {
+   "x": 0,
+   "y": 4496,
+   "text": "5. Editar, rotar, eliminar",
+   "kind": "title1",
+   "maxW": 4620
+  },
+  "t5": {
+   "x": 0,
+   "y": 5680,
+   "text": "6. Egresos con el alias",
+   "kind": "title1",
+   "maxW": 1200
+  },
+  "t6": {
+   "x": 0,
+   "y": 6864,
+   "text": "7. Modo oscuro",
+   "kind": "title1",
+   "maxW": 3210
+  },
+  "info": {
+   "x": -420,
+   "y": 0,
+   "w": 340,
+   "text": "Datos de ejemplo: alias, comercios, montos, fechas, URL y API key son inventados.\n\nLa key heredada no muestra «••••» hasta que se rote. En Egresos, «Wallet» es un egreso histórico «[Wallet]:» y «WALLET» uno nuevo.\n\nDibujado con el patrón de iOS; en Android las acciones de fila salen en hoja inferior."
+  }
+ },
+ "designSystems": []
+}

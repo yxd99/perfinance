@@ -33,7 +33,7 @@ class Movement {
     this.parentId,
     this.accountId,
     this.onCreditCard = false,
-    this.fromWallet = false,
+    this.keyAlias,
   });
 
   final MovementKind kind;
@@ -54,7 +54,9 @@ class Movement {
 
   /// Compra con tarjeta de crédito: todavía no salió plata.
   final bool onCreditCard;
-  final bool fromWallet;
+
+  /// Alias de la API key que creó el egreso; null si se registró en la app.
+  final String? keyAlias;
 
   bool get countsInSpent => kind != MovementKind.cardPayment;
   bool get countsInPaid => !onCreditCard;
@@ -89,7 +91,7 @@ List<Movement> buildMovements({
       accountId: e.paymentRef,
       accountLabel: account,
       onCreditCard: onCard,
-      fromWallet: text.fromWallet,
+      keyAlias: text.keyAlias,
     );
   }
 

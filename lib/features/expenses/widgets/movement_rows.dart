@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -16,10 +18,13 @@ const double _trailingWidth = 48;
 
 /// Monto y, si solo suma en una de las dos cifras, en cuál.
 class _Amount extends StatelessWidget {
-  const _Amount({required this.amount, this.note});
+  const _Amount({required this.amount, this.note, this.ownLine = false});
 
   final String amount;
   final String? note;
+
+  /// Debajo del título y alineado con él, con todo el ancho de la columna.
+  final bool ownLine;
 
   @override
   Widget build(BuildContext context) {
@@ -27,9 +32,11 @@ class _Amount extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     // Con texto grande el monto se ajusta para no sacar el título de la fila.
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.36),
+      constraints: BoxConstraints(
+        maxWidth: ownLine ? double.infinity : MediaQuery.sizeOf(context).width * 0.36,
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: ownLine ? CrossAxisAlignment.start : CrossAxisAlignment.end,
         mainAxisSize: MainAxisSize.min,
         children: [
           FittedBox(
@@ -40,7 +47,12 @@ class _Amount extends StatelessWidget {
               style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: kTabularFigures),
             ),
           ),
-          if (note != null) Text(note!, textAlign: TextAlign.end, style: t.bodySmall?.copyWith(color: c.textMuted)),
+          if (note != null)
+            Text(
+              note!,
+              textAlign: ownLine ? TextAlign.start : TextAlign.end,
+              style: t.bodySmall?.copyWith(color: c.textMuted),
+            ),
         ],
       ),
     );
@@ -187,6 +199,10 @@ class ExpenseMovementRow extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
     final title = movement.label;
     final amount = '\$${formatCurrencyDisplay(movement.amount, hideValues)}';
+    final note = movement.onCreditCard ? 'Solo en Gastado' : null;
+    // Con texto grande el monto baja a su propia línea para que el marcador y la
+    // cuenta se alcancen a leer.
+    final largeText = MediaQuery.textScalerOf(context).scale(100) > 115;
     final confirm = confirmDelete;
     final deleted = onDeleted;
     final canDelete = confirm != null && deleted != null;
@@ -213,27 +229,35 @@ class ExpenseMovementRow extends ConsumerWidget {
                     children: [
                       Text(title, style: t.bodyLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          if (movement.fromWallet) ...[
-                            const _WalletMarker(),
-                            const SizedBox(width: 6),
-                          ],
-                          Flexible(
-                            child: Text(
-                              movement.accountLabel,
-                              style: t.bodySmall?.copyWith(color: c.textMuted),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                      LayoutBuilder(
+                        builder: (context, constraints) => Row(
+                          children: [
+                            if (movement.keyAlias case final alias?) ...[
+                              // El marcador cede antes que la cuenta.
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: clampDouble(constraints.maxWidth - 6 - 64, 0, 150),
+                                ),
+                                child: _KeyMarker(alias),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Expanded(
+                              child: Text(
+                                movement.accountLabel,
+                                style: t.bodySmall?.copyWith(color: c.textMuted),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
+                      if (largeText) _Amount(amount: amount, note: note, ownLine: true),
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                _Amount(amount: amount, note: movement.onCreditCard ? 'Solo en Gastado' : null),
+                if (!largeText) ...[const SizedBox(width: 12), _Amount(amount: amount, note: note)],
                 if (canDelete)
                   RowActionsButton(
                     title: title,
@@ -283,8 +307,10 @@ class ExpenseMovementRow extends ConsumerWidget {
   }
 }
 
-class _WalletMarker extends StatelessWidget {
-  const _WalletMarker();
+class _KeyMarker extends StatelessWidget {
+  const _KeyMarker(this.alias);
+
+  final String alias;
 
   @override
   Widget build(BuildContext context) {
@@ -296,8 +322,10 @@ class _WalletMarker extends StatelessWidget {
         border: Border.all(color: c.divider),
       ),
       child: Text(
-        'Wallet',
+        alias,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c.textMuted),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }

@@ -175,6 +175,12 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                     onTap: () => context.push('/chat'),
                   ),
                 _NavRow(
+                  icon: Icons.key_outlined,
+                  title: 'API keys',
+                  subtitle: 'Para atajos y automatizaciones',
+                  onTap: () => context.push('/api-keys'),
+                ),
+                _NavRow(
                   icon: CupertinoIcons.square_stack,
                   title: 'Registro con Apple Wallet',
                   onTap: () => context.push('/wallet-shortcut'),

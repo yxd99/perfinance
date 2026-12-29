@@ -7,7 +7,7 @@ void main() {
     test('usa la descripción como título', () {
       final t = expenseRowText('Mercado', 'Nequi');
       expect(t.title, 'Mercado');
-      expect(t.fromWallet, isFalse);
+      expect(t.keyAlias, isNull);
     });
 
     test('sin descripción usa el alias de la cuenta', () {
@@ -15,16 +15,47 @@ void main() {
       expect(expenseRowText('   ', 'Nequi').title, 'Nequi');
     });
 
-    test('quita el prefijo [Wallet]: y marca el egreso como de Wallet', () {
-      final t = expenseRowText('[Wallet]: Éxito Calle 80', 'Visa');
-      expect(t.title, 'Éxito Calle 80');
-      expect(t.fromWallet, isTrue);
+    test('quita el prefijo del alias de la API key y lo expone', () {
+      final t = expenseRowText('[CASA]: Panadería', 'Nequi');
+      expect(t.title, 'Panadería');
+      expect(t.keyAlias, 'CASA');
     });
 
-    test('prefijo [Wallet]: sin comercio cae al alias', () {
-      final t = expenseRowText('[Wallet]:', 'Visa');
+    test('el prefijo histórico [Wallet]: se sigue reconociendo tal cual', () {
+      final t = expenseRowText('[Wallet]: Éxito Calle 80', 'Visa');
+      expect(t.title, 'Éxito Calle 80');
+      expect(t.keyAlias, 'Wallet');
+    });
+
+    test('prefijo sin comercio cae al alias de la cuenta', () {
+      final t = expenseRowText('[CASA]:', 'Visa');
       expect(t.title, 'Visa');
-      expect(t.fromWallet, isTrue);
+      expect(t.keyAlias, 'CASA');
+    });
+
+    test('acepta alias de 1 y de 24 caracteres, con espacios y tildes', () {
+      expect(expenseRowText('[A]: x', 'Visa').keyAlias, 'A');
+      final long = 'Á' * 24;
+      expect(expenseRowText('[$long]: x', 'Visa').keyAlias, long);
+      expect(expenseRowText('[SERVIDOR DE LA CASA]: x', 'Visa').keyAlias, 'SERVIDOR DE LA CASA');
+    });
+
+    test('lo que no es un prefijo de API key queda como texto plano', () {
+      for (final raw in [
+        '[Casa]: algo',
+        '[wallet]: algo',
+        '[]: algo',
+        '[   ]: algo',
+        '[${'A' * 25}]: algo',
+        '[CA[SA]: algo',
+        '[CA]SA]: algo',
+        '[CASA] algo',
+        'Pago [CASA]: algo',
+      ]) {
+        final t = expenseRowText(raw, 'Visa');
+        expect(t.title, raw, reason: raw);
+        expect(t.keyAlias, isNull, reason: raw);
+      }
     });
   });
 

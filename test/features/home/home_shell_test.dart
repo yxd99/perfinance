@@ -70,6 +70,8 @@ void main() {
         'Débito, Nequi y efectivo',
         'Me deben',
         'Auto-pagos',
+        'API keys',
+        'Para atajos y automatizaciones',
         'Registro con Apple Wallet',
         'Guía de la app',
         'Ocultar valores',

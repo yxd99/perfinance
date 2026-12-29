@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:perfinance/core/config/features.dart';
 import 'package:perfinance/core/router/deep_link_debug_screen.dart';
 import 'package:perfinance/core/router/deep_link_listener.dart';
+import 'package:perfinance/features/api_keys/api_keys_screen.dart';
 import 'package:perfinance/features/auth/auth_provider.dart';
 import 'package:perfinance/features/auth/login_screen.dart';
 import 'package:perfinance/features/auth/register_screen.dart';
@@ -32,6 +33,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
       GoRoute(path: '/', builder: (_, __) => const HomeOrOnboardingWrapper()),
       if (advisorEnabled) GoRoute(path: '/chat', builder: (_, __) => const ChatScreen()),
+      GoRoute(path: '/api-keys', builder: (_, __) => const ApiKeysScreen()),
       GoRoute(path: '/wallet-shortcut', builder: (_, __) => const WalletShortcutScreen()),
       // Historial de deep links (puede incluir tokens de login): solo en debug.
       if (kDebugMode) GoRoute(path: '/debug', builder: (_, __) => const DeepLinkDebugScreen()),

@@ -108,4 +108,5 @@ Follow `CLAUDE.md`. UI copy in neutral Colombian Spanish with "tú"; code commen
   - Older behaviour, not changed: a debt accepts a payment above what is owed; a paid debt stays paid after a payment is deleted or lowered.
   - Payment dates: by reading, a date without offset does not change day or month on a round trip; no real round trip was made.
   - Not tested: sync against a server with migration 030, upgrade on a real device, simulator, screen readers, dark mode look.
+- L17 (2026-12-29) User, verbatim: "Abre PR al release 1.1.0". Merged `origin/release/1.1.0` (`c9a4d1c`, API keys) into the branch. Its expense row changes (API key alias marker, amount on its own line with large text) were carried to `movement_rows.dart`, where this branch had moved the row; `schema.json` keeps migration 030. Run by the lead on the merged code: full suite 886 pass, analyzer 8 infos, all already there.
 - Risk: items 1 and 3 (stored data and sync contract). Independent verification required.
