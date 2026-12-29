@@ -15,6 +15,9 @@ String formatCurrency(num value) {
   return v < 0 ? '-${buffer.toString()}' : buffer.toString();
 }
 
+/// Igual que [formatCurrency], con signo: '$1.500.000'.
+String formatPesos(num value) => '\$${formatCurrency(value)}';
+
 /// Formato para mostrar en UI: si [hideValues] es true devuelve placeholder, si no [formatCurrency].
 String formatCurrencyDisplay(num value, bool hideValues) {
   if (hideValues) return '••••••';
