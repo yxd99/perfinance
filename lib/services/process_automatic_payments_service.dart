@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:perfinance/core/observability/error_reporter.dart';
 import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
-import 'package:perfinance/data/repositories/expense_repository.dart';
 import 'package:perfinance/features/auth/auth_provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -48,42 +48,98 @@ DateTime previousRunDateFor({
   return DateTime(target.year, target.month, day);
 }
 
+/// Fecha con la que se reactiva un pago en pausa: la guardada si todavía no
+/// pasó; si no, la del siguiente periodo. Los periodos en pausa no se cobran.
+DateTime resumedRunDateFor({
+  required String frequency,
+  required int dayOfMonth,
+  required DateTime nextRunDate,
+  required DateTime today,
+}) {
+  final day = DateTime(today.year, today.month, today.day);
+  var date = DateTime(nextRunDate.year, nextRunDate.month, nextRunDate.day);
+  while (date.isBefore(day)) {
+    date = nextRunDateFor(frequency: frequency, dayOfMonth: dayOfMonth, from: date);
+  }
+  return date;
+}
+
+const String _expenseDescriptionPrefix = '[Pago automático]: ';
+
+/// Crea el egreso de cada pago automático vencido a [today] y avanza su fecha
+/// un periodo. Devuelve cuántos egresos creó.
+Future<int> processDueAutomaticPayments({
+  required AutomaticPaymentRepository autoRepo,
+  required String userId,
+  required DateTime today,
+}) async {
+  var created = 0;
+  for (final p in await autoRepo.getDue(userId, today)) {
+    final date = DateTime(p.nextRunDate.year, p.nextRunDate.month, p.nextRunDate.day);
+    final nextRun = nextRunDateFor(
+      frequency: p.frequency,
+      dayOfMonth: p.paymentDayOfMonth,
+      from: date,
+    );
+    final expense = Expense(
+      // Id calculado: mismo pago y misma fecha dan el mismo egreso, también
+      // en un reintento o en otro teléfono.
+      id: const Uuid().v5(Uuid.NAMESPACE_OID, '${p.id}:${date.toIso8601String()}'),
+      userId: userId,
+      amount: p.amount,
+      date: date,
+      paymentType: p.paymentType,
+      paymentRef: p.paymentRef,
+      description: '$_expenseDescriptionPrefix${p.description}',
+    );
+    if (await autoRepo.recordCharge(p, expense, nextRun)) created++;
+  }
+  return created;
+}
+
+/// Sincroniza y solo después genera los cobros, para no pisar lo que otro
+/// teléfono ya registró o corrigió. Sin conexión, o si la sincronización falla
+/// o tarda más de [timeout], genera igual con los datos locales.
+Future<void> syncThenProcess({
+  required Future<bool> Function() shouldSync,
+  required Future<void> Function() sync,
+  required Future<int> Function() process,
+  required Future<void> Function() push,
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  try {
+    if (await shouldSync()) await sync().timeout(timeout);
+  } catch (e, st) {
+    ErrorReporter.capture(e, st, operation: 'automatic_payments.sync_before');
+  }
+  if (await process() > 0) await push();
+}
+
 class ProcessAutomaticPaymentsService {
   ProcessAutomaticPaymentsService(this._ref);
   final Ref _ref;
 
-  static const String _expenseDescriptionPrefix = '[Pago automático]: ';
-
-  /// Procesa los pagos automáticos vencidos: crea el egreso y avanza la fecha según la frecuencia.
-  Future<void> run() async {
-    final user = await _ref.read(authStateProvider.future);
-    if (user == null) return;
-
-    final autoRepo = _ref.read(automaticPaymentRepositoryProvider);
-    final expenseRepo = _ref.read(expenseRepositoryProvider);
+  DateTime get _today {
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+    return DateTime(now.year, now.month, now.day);
+  }
 
-    final due = await autoRepo.getDue(user.id, today);
-    for (final p in due) {
-      final expenseDate = DateTime(p.nextRunDate.year, p.nextRunDate.month, p.nextRunDate.day);
-      // Deterministic UUID: same payment + same date → same id → idempotent on retry
-      final expenseId = const Uuid().v5(Uuid.NAMESPACE_OID, '${p.id}:${expenseDate.toIso8601String()}');
-      final nextRun = nextRunDateFor(
-        frequency: p.frequency,
-        dayOfMonth: p.paymentDayOfMonth,
-        from: p.nextRunDate,
-      );
-      await expenseRepo.insert(Expense(
-        id: expenseId,
-        userId: user.id,
-        amount: p.amount,
-        date: expenseDate,
-        paymentType: p.paymentType,
-        paymentRef: p.paymentRef,
-        description: '$_expenseDescriptionPrefix${p.description}',
-      ));
-      await autoRepo.updateNextRunDate(p.id, nextRun);
-    }
+  /// Si hay cobros por generar hoy.
+  Future<bool> hasDue() async {
+    final user = await _ref.read(authStateProvider.future);
+    if (user == null) return false;
+    final due = await _ref.read(automaticPaymentRepositoryProvider).getDue(user.id, _today);
+    return due.isNotEmpty;
+  }
+
+  /// Genera los cobros vencidos. Devuelve cuántos egresos creó.
+  Future<int> run() async {
+    final user = await _ref.read(authStateProvider.future);
+    if (user == null) return 0;
+    return processDueAutomaticPayments(
+      autoRepo: _ref.read(automaticPaymentRepositoryProvider),
+      userId: user.id,
+      today: _today,
+    );
   }
 }

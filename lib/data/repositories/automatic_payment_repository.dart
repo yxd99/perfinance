@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perfinance/data/database/app_database.dart';
 import 'package:perfinance/data/database/database_provider.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
+import 'package:perfinance/data/models/expense.dart';
+import 'package:perfinance/data/repositories/expense_repository.dart';
 import 'package:sqflite/sqflite.dart';
 
 final automaticPaymentRepositoryProvider = Provider<AutomaticPaymentRepository>((ref) {
@@ -35,7 +37,7 @@ class AutomaticPaymentRepository {
     final dateStr = '${onOrBefore.year.toString().padLeft(4, '0')}-${onOrBefore.month.toString().padLeft(2, '0')}-${onOrBefore.day.toString().padLeft(2, '0')}';
     final rows = await db.query(
       tableAutomaticPayments,
-      where: 'user_id = ? AND sync_status != ? AND substr(next_run_date, 1, 10) <= ?',
+      where: "user_id = ? AND sync_status != ? AND status = 'active' AND substr(next_run_date, 1, 10) <= ?",
       whereArgs: [userId, 'pending_delete', dateStr],
       orderBy: 'next_run_date ASC',
     );
@@ -73,6 +75,33 @@ class AutomaticPaymentRepository {
         'created_at': now,
       },
     );
+  }
+
+  /// Registra el cobro de un periodo y avanza la fecha en una sola operación.
+  /// Si el egreso ya existe (reintento u otro teléfono), solo avanza la fecha.
+  /// Devuelve true si creó el egreso.
+  Future<bool> recordCharge(AutomaticPayment p, Expense expense, DateTime nextRun) async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final existing = await txn.query(
+        tableExpenses,
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [expense.id],
+      );
+      if (existing.isEmpty) await txn.insert(tableExpenses, ExpenseRepository.newRow(expense));
+      await txn.update(
+        tableAutomaticPayments,
+        {
+          'next_run_date': nextRun.toIso8601String(),
+          columnSyncStatus: 'pending_update',
+          columnUpdatedAt: DateTime.now().toIso8601String(),
+        },
+        where: 'id = ?',
+        whereArgs: [p.id],
+      );
+      return existing.isEmpty;
+    });
   }
 
   Future<void> updateNextRunDate(String id, DateTime nextRunDate) async {

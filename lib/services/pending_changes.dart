@@ -37,3 +37,15 @@ Future<bool> isReceivableSynced(DatabaseExecutor db, String receivableId) async 
   );
   return rows.first['n'] == 0;
 }
+
+/// De [ids], los que en [table] tienen cambios sin subir.
+Future<Set<String>> pendingIdsAmong(Database db, String table, List<String> ids) async {
+  if (ids.isEmpty) return const {};
+  final rows = await db.query(
+    table,
+    columns: ['id'],
+    where: "$columnSyncStatus != 'synced' AND id IN (${List.filled(ids.length, '?').join(', ')})",
+    whereArgs: ids,
+  );
+  return {for (final r in rows) r['id'] as String};
+}

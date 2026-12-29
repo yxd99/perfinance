@@ -24,7 +24,7 @@ Out of scope: income, server push, contract number, any change in Supabase.
 
 ## Tasks
 
-- [ ] T1 S12 Failing tests and fixes for the three defects · inline
+- [x] T1 S12 Failing tests and fixes for the three defects · inline · commit `fix(automatic-payments): respect pause and sync before generating` · tests written after the fix, then checked by restoring the old behaviour (pause and pause-on-edit fail without it)
 - [ ] T2 S2,S3,S5,S9 Pure rules: periods and dates, history summary, reminder plan · inline
 - [ ] T3 S1,S2,S13 Schema 18, model, repository, sync · inline
 - [ ] T4 S3,S4,S6,S7,S8 Payment and link rules on SQLite · inline · after T3
@@ -44,3 +44,12 @@ Out of scope: income, server push, contract number, any change in Supabase.
 - L7 2026-12-29 Four open design changes approved (payment validated without "Deshacer"; linking without connection and "Traer pagos anteriores"; two payments in one period; "En pausa" switch), verbatim: "Si, pero eso tambien entraria lo de supabase, entonces coordinalo con la sesion asignada". None needs a new column.
 - L8 2026-12-29 Coordinator: "Deshacer" after "No se cobró" restores the original expense instead of creating a new one (S7).
 - L9 Release conditions: server migration first, then the app; every phone updated before linking an automatic payment, because an old version charges it with the old id and creates a second expense.
+
+- 2026-12-29 T1 closed: 899 tests pass, analyzer adds no findings. Each opening still charges one overdue period per payment, as before.
+- 2026-12-29 Server rules after writing migration 031 (not applied remotely): editing a confirmed expense from any form keeps and sends `service_id`, `service_due_date` and `service_validated_at`; `household_services` goes through `remotePayload` (null `deleted_at` omitted); other cleared optional service fields go as explicit null; 23514, 23502 and 42501 are reported and the row stays pending.
+- 2026-12-29 Restoring basics ("Volver a poner los básicos"), confirmed by the coordinator:
+  - Upload `deleted_at` as explicit null only for rows with a local-only restore mark, stored in migration 18 (`restore_pending`), excluded from the upload. Never infer it from `sync_status`.
+  - Clear the mark only after the server accepts the upload, or if the user deletes the service again before that. If the row changes during the upload, keep the mark until the newer version is uploaded.
+  - The pull must not overwrite a row with a pending restore.
+  - Restore only the deleted basics; live ones and their data stay untouched. Values shown follow the approved design.
+  - Tests: restore offline, restart, then upload with an explicit null; a normal edit still omits `deleted_at`; delete again before uploading; pressing the button twice changes nothing the second time.

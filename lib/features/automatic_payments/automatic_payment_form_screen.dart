@@ -36,6 +36,9 @@ class _AutomaticPaymentFormScreenState extends ConsumerState<AutomaticPaymentFor
   String? _selectedCardId;
   String? _selectedMethodId;
   DateTime? _nextRunDateOverride;
+  late bool _paused = _wasPaused;
+
+  bool get _wasPaused => widget.edit?.status == 'paused';
 
   void _onDayChanged() => setState(() {});
 
@@ -45,7 +48,18 @@ class _AutomaticPaymentFormScreenState extends ConsumerState<AutomaticPaymentFor
     return nextRunDateFor(frequency: _frequency, dayOfMonth: day, from: DateTime.now());
   }
 
-  DateTime? get _nextDate => _nextRunDateOverride ?? _computedNextDate;
+  DateTime? get _nextDate {
+    final date = _nextRunDateOverride ?? _computedNextDate;
+    final day = int.tryParse(_dayController.text.trim());
+    // Al reactivar, los periodos que pasaron en pausa no se cobran.
+    if (date == null || day == null || day < 1 || day > 31 || !_wasPaused || _paused) return date;
+    return resumedRunDateFor(
+      frequency: _frequency,
+      dayOfMonth: day,
+      nextRunDate: date,
+      today: DateTime.now(),
+    );
+  }
 
   Future<void> _pickNextRunDate() async {
     final initial = _nextDate ?? DateTime.now();
@@ -223,6 +237,17 @@ class _AutomaticPaymentFormScreenState extends ConsumerState<AutomaticPaymentFor
                 validator: (v) => !_isCreditCard && (v == null || v.isEmpty) ? 'Elige una cuenta' : null,
               ),
             ],
+            if (_wasPaused) ...[
+              const SizedBox(height: 16),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('En pausa'),
+                subtitle: const Text('No genera egresos'),
+                activeTrackColor: context.colors.accent,
+                value: _paused,
+                onChanged: (v) => setState(() => _paused = v),
+              ),
+            ],
             const SizedBox(height: 24),
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
@@ -254,11 +279,20 @@ class _AutomaticPaymentFormScreenState extends ConsumerState<AutomaticPaymentFor
     // proceso automático lo ejecute y avance la fecha. Llamar a nextRunDateFor aquí
     // saltaría un período sin crear el egreso correspondiente. Si el usuario ajustó
     // la fecha manualmente (_nextRunDateOverride), esa tiene prioridad siempre.
-    final nextRun =
+    final savedRun =
         _nextRunDateOverride ??
         (widget.edit != null
             ? widget.edit!.nextRunDate
             : nextRunDateFor(frequency: _frequency, dayOfMonth: dayOfMonth, from: DateTime.now()));
+    // Al reactivar, los periodos que pasaron en pausa no se cobran.
+    final nextRun = _wasPaused && !_paused
+        ? resumedRunDateFor(
+            frequency: _frequency,
+            dayOfMonth: dayOfMonth,
+            nextRunDate: savedRun,
+            today: DateTime.now(),
+          )
+        : savedRun;
 
     final repo = ref.read(automaticPaymentRepositoryProvider);
 
@@ -275,6 +309,7 @@ class _AutomaticPaymentFormScreenState extends ConsumerState<AutomaticPaymentFor
             nextRunDate: nextRun,
             paymentDayOfMonth: dayOfMonth,
             frequency: _frequency,
+            status: _wasPaused && !_paused ? 'active' : widget.edit!.status,
             syncStatus: widget.edit!.syncStatus,
             updatedAt: widget.edit!.updatedAt,
             createdAt: widget.edit!.createdAt,

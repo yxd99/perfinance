@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perfinance/data/database/database_provider.dart';
@@ -61,6 +63,8 @@ class SyncService {
   SyncService(this._ref);
   final Ref _ref;
   bool _isSyncing = false;
+  Future<void>? _fullSync;
+  Completer<void>? _pushDone;
   bool _pushQueued = false;
 
   Future<String?> get _userId async => _ref.read(authServiceProvider).userId;
@@ -96,8 +100,17 @@ class SyncService {
   }
 
   /// Push + pull. Con [silent] no muestra el banner (sincronización de fondo).
-  Future<void> syncNow({bool silent = false}) async {
-    if (_isSyncing) return;
+  /// Si ya hay una en curso, espera esa misma: quien llama puede confiar en que
+  /// al terminar los datos locales están al día.
+  Future<void> syncNow({bool silent = false}) =>
+      _fullSync ??= _runFullSync(silent: silent).whenComplete(() {
+        _fullSync = null;
+      });
+
+  Future<void> _runFullSync({required bool silent}) async {
+    while (_isSyncing) {
+      await _pushDone?.future;
+    }
     _isSyncing = true;
     if (!silent) _ref.read(isSyncingProvider.notifier).state = true;
     try {
@@ -137,11 +150,19 @@ class SyncService {
       if (offline) return;
       final userId = await _userId;
       if (userId == null) return;
+      // Otra pudo empezar mientras se revisaba la conexión.
+      if (_isSyncing) {
+        _pushQueued = true;
+        return;
+      }
       _isSyncing = true;
+      final done = _pushDone = Completer<void>();
       try {
         await _push(userId);
       } finally {
         _isSyncing = false;
+        _pushDone = null;
+        done.complete();
         _runQueuedPush();
       }
     } finally {
@@ -791,6 +812,7 @@ class SyncService {
 
   /// Borra localmente lo que se borró desde otro dispositivo. Antes confirma
   /// en la nube que la fila ya no existe: pudo recrearse después del borrado.
+  /// Las filas locales con cambios pendientes no se tocan.
   Future<void> _applyTombstones(
     Map<String, Set<String>> tombstones,
     String table,
@@ -808,8 +830,10 @@ class SyncService {
           .select('id')
           .inFilter('id', chunk);
       final aliveIds = alive.map((r) => r['id'] as String).toSet();
+      final db = await _ref.read(databaseProvider.future);
+      final pending = await pendingIdsAmong(db, table, chunk);
       for (final id in chunk) {
-        if (!aliveIds.contains(id)) await deleteLocal(id);
+        if (!aliveIds.contains(id) && !pending.contains(id)) await deleteLocal(id);
       }
     }
   }

@@ -107,4 +107,26 @@ void main() {
       });
     }
   });
+
+  test('pendingIdsAmong devuelve solo los ids pedidos que siguen sin subir', () async {
+    final db = await databaseFactoryFfi.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        version: 1,
+        singleInstance: false,
+        onCreate: createAppSchema,
+      ),
+    );
+    addTearDown(db.close);
+    await _insertCard(db, 'subida', 'synced');
+    await _insertCard(db, 'editada', 'pending_update');
+    await _insertCard(db, 'borrada', 'pending_delete');
+    await _insertCard(db, 'otra', 'pending_insert');
+
+    expect(
+      await pendingIdsAmong(db, tableCreditCards, ['subida', 'editada', 'borrada', 'no-existe']),
+      {'editada', 'borrada'},
+    );
+    expect(await pendingIdsAmong(db, tableCreditCards, []), isEmpty);
+  });
 }

@@ -41,22 +41,25 @@ class ExpenseRepository {
 
   Future<void> insert(Expense e) async {
     final db = await _db;
+    await db.insert(tableExpenses, newRow(e));
+  }
+
+  /// Fila de un egreso nuevo, pendiente de subir. La comparte quien inserta
+  /// dentro de una transacción propia.
+  static Map<String, Object?> newRow(Expense e) {
     final now = DateTime.now().toIso8601String();
-    await db.insert(
-      tableExpenses,
-      {
-        'id': e.id,
-        'user_id': e.userId,
-        'amount': e.amount,
-        'date': e.date.toIso8601String(),
-        'payment_type': e.paymentType,
-        'payment_ref': e.paymentRef,
-        'description': e.description,
-        columnSyncStatus: 'pending_insert',
-        columnUpdatedAt: now,
-        'created_at': now,
-      },
-    );
+    return {
+      'id': e.id,
+      'user_id': e.userId,
+      'amount': e.amount,
+      'date': e.date.toIso8601String(),
+      'payment_type': e.paymentType,
+      'payment_ref': e.paymentRef,
+      'description': e.description,
+      columnSyncStatus: 'pending_insert',
+      columnUpdatedAt: now,
+      'created_at': now,
+    };
   }
 
   Future<void> update(Expense e) async {
