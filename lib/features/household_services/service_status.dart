@@ -138,7 +138,7 @@ class ServiceStatus {
 
   /// Valor esperado: el del auto-pago, el que escribió el usuario o el último pagado.
   double? get expectedAmount {
-    if (chargesAlone) return autoPayment!.amount;
+    if (autoPayment != null) return autoPayment!.amount;
     return service.estimatedAmount ?? (confirmed.isEmpty ? null : confirmed.first.amount);
   }
 

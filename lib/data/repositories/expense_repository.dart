@@ -92,8 +92,10 @@ class ExpenseRepository {
     );
   }
 
-  Future<void> delete(String id) async {
-    final db = await _db;
+  Future<void> delete(String id) async => deleteWith(await _db, id);
+
+  /// Igual que [delete], dentro de la transacción de otro repositorio.
+  static Future<void> deleteWith(DatabaseExecutor db, String id) async {
     final row = await db.query(tableExpenses, where: 'id = ?', whereArgs: [id]);
     if (row.isEmpty) return;
     // Los cobros automáticos y los pagos de servicios tienen id calculado: otro

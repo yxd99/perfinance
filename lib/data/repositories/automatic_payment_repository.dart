@@ -3,12 +3,22 @@ import 'package:perfinance/data/database/app_database.dart';
 import 'package:perfinance/data/database/database_provider.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
 import 'package:perfinance/data/models/expense.dart';
+import 'package:perfinance/data/models/household_service.dart';
 import 'package:perfinance/data/repositories/expense_repository.dart';
+import 'package:perfinance/data/repositories/household_service_repository.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
 
 final automaticPaymentRepositoryProvider = Provider<AutomaticPaymentRepository>((ref) {
   return AutomaticPaymentRepository(ref);
 });
+
+/// Id calculado del egreso de un pago sin servicio: mismo pago y misma fecha dan
+/// el mismo egreso, también en un reintento o en otro teléfono.
+String automaticExpenseId(String paymentId, DateTime date) => const Uuid().v5(
+      Uuid.NAMESPACE_OID,
+      '$paymentId:${DateTime(date.year, date.month, date.day).toIso8601String()}',
+    );
 
 class AutomaticPaymentRepository {
   AutomaticPaymentRepository(this._ref, {dynamic dbOverride}) : _dbOverride = dbOverride;
@@ -28,7 +38,7 @@ class AutomaticPaymentRepository {
       whereArgs: [userId, 'pending_delete'],
       orderBy: 'next_run_date ASC',
     );
-    return rows.map(_rowTo).toList();
+    return rows.map(fromRow).toList();
   }
 
   /// Pagos cuya próxima fecha de ejecución es hoy o ya pasó.
@@ -41,7 +51,7 @@ class AutomaticPaymentRepository {
       whereArgs: [userId, 'pending_delete', dateStr],
       orderBy: 'next_run_date ASC',
     );
-    return rows.map(_rowTo).toList();
+    return rows.map(fromRow).toList();
   }
 
   Future<List<AutomaticPayment>> getPendingForPush(String userId) async {
@@ -51,45 +61,50 @@ class AutomaticPaymentRepository {
       where: 'user_id = ? AND sync_status != ?',
       whereArgs: [userId, 'synced'],
     );
-    return rows.map(_rowTo).toList();
+    return rows.map(fromRow).toList();
   }
 
   Future<void> insert(AutomaticPayment p) async {
     final db = await _db;
+    await db.insert(tableAutomaticPayments, newRow(p));
+  }
+
+  /// Fila de un pago automático nuevo, pendiente de subir.
+  static Map<String, Object?> newRow(AutomaticPayment p) {
     final now = DateTime.now().toIso8601String();
-    await db.insert(
-      tableAutomaticPayments,
-      {
-        'id': p.id,
-        'user_id': p.userId,
-        'payment_type': p.paymentType,
-        'payment_ref': p.paymentRef,
-        'amount': p.amount,
-        'description': p.description,
-        'next_run_date': p.nextRunDate.toIso8601String(),
-        'payment_day_of_month': p.paymentDayOfMonth,
-        'frequency': p.frequency,
-        'status': p.status,
-        columnSyncStatus: 'pending_insert',
-        columnUpdatedAt: now,
-        'created_at': now,
-      },
-    );
+    return {
+      'id': p.id,
+      'user_id': p.userId,
+      'payment_type': p.paymentType,
+      'payment_ref': p.paymentRef,
+      'amount': p.amount,
+      'description': p.description,
+      'next_run_date': p.nextRunDate.toIso8601String(),
+      'payment_day_of_month': p.paymentDayOfMonth,
+      'frequency': p.frequency,
+      'status': p.status,
+      columnSyncStatus: 'pending_insert',
+      columnUpdatedAt: now,
+      'created_at': now,
+    };
   }
 
   /// Registra el cobro de un periodo y avanza la fecha en una sola operación.
   /// Si el egreso ya existe (reintento u otro teléfono), solo avanza la fecha.
-  /// Devuelve true si creó el egreso.
+  /// Si un servicio del hogar usa el pago, el egreso es el de ese servicio y no
+  /// se crea cuando su periodo ya está pagado. Devuelve true si creó el egreso.
   Future<bool> recordCharge(AutomaticPayment p, Expense expense, DateTime nextRun) async {
     final db = await _db;
     return db.transaction((txn) async {
+      final service = await _linkedService(txn, p.id);
+      final charge = service == null ? expense : _serviceCharge(service, expense);
       final existing = await txn.query(
         tableExpenses,
         columns: ['id'],
-        where: 'id = ?',
-        whereArgs: [expense.id],
+        where: 'id = ? OR (service_id = ? AND service_due_date = ?)',
+        whereArgs: [charge.id, charge.serviceId ?? '', dateKey(expense.date)],
       );
-      if (existing.isEmpty) await txn.insert(tableExpenses, ExpenseRepository.newRow(expense));
+      if (existing.isEmpty) await txn.insert(tableExpenses, ExpenseRepository.newRow(charge));
       await txn.update(
         tableAutomaticPayments,
         {
@@ -103,6 +118,33 @@ class AutomaticPaymentRepository {
       return existing.isEmpty;
     });
   }
+
+  static Future<HouseholdService?> _linkedService(DatabaseExecutor db, String id) async {
+    final rows = await db.query(
+      tableHouseholdServices,
+      where: 'automatic_payment_id = ? AND deleted_at IS NULL',
+      whereArgs: [id],
+      orderBy: 'created_at, id',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : HouseholdService.fromJson(rows.first);
+  }
+
+  /// El cobro queda por validar, salvo que la persona pidiera que no le pregunten.
+  static Expense _serviceCharge(HouseholdService service, Expense e) => Expense(
+        id: serviceExpenseId(service.id, e.date),
+        userId: e.userId,
+        amount: e.amount,
+        date: e.date,
+        paymentType: e.paymentType,
+        paymentRef: e.paymentRef,
+        description: service.name,
+        serviceId: service.id,
+        serviceDueDate: e.date,
+        serviceValidatedAt:
+            service.validationEnabled ? null : DateTime.now().toUtc().toIso8601String(),
+        autoGenerated: e.autoGenerated,
+      );
 
   Future<void> updateNextRunDate(String id, DateTime nextRunDate) async {
     final db = await _db;
@@ -139,8 +181,10 @@ class AutomaticPaymentRepository {
     );
   }
 
-  Future<void> delete(String id) async {
-    final db = await _db;
+  Future<void> delete(String id) async => deleteWith(await _db, id);
+
+  /// Igual que [delete], dentro de la transacción de otro repositorio.
+  static Future<void> deleteWith(DatabaseExecutor db, String id) async {
     final row = await db.query(tableAutomaticPayments, where: 'id = ?', whereArgs: [id]);
     if (row.isEmpty) return;
     if (row.first[columnSyncStatus] == 'pending_insert') {
@@ -214,7 +258,7 @@ class AutomaticPaymentRepository {
     );
   }
 
-  static AutomaticPayment _rowTo(Map<String, dynamic> r) {
+  static AutomaticPayment fromRow(Map<String, dynamic> r) {
     return AutomaticPayment.fromMap({
       ...r,
       'sync_status': r[columnSyncStatus],

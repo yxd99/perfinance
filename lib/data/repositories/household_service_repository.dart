@@ -21,6 +21,14 @@ const basicHouseholdServices = [
 String basicServiceId(String userId, String kind) =>
     const Uuid().v5(Uuid.NAMESPACE_OID, '$userId:$kind');
 
+/// Fecha como la guardan las columnas de solo día.
+String dateKey(DateTime d) => d.toIso8601String().substring(0, 10);
+
+/// Un servicio y una fecha límite dan siempre el mismo egreso, se pague a mano
+/// o lo cobre el pago automático vinculado, y en cualquier teléfono.
+String serviceExpenseId(String serviceId, DateTime dueDate) =>
+    const Uuid().v5(Uuid.NAMESPACE_OID, '$serviceId:${dateKey(dueDate)}');
+
 class HouseholdServiceRepository {
   HouseholdServiceRepository(this._ref, {dynamic dbOverride}) : _dbOverride = dbOverride;
   final Ref? _ref;
@@ -96,8 +104,10 @@ class HouseholdServiceRepository {
 
   /// Borrado blando: los pagos se quedan en Egresos. El servidor no permite
   /// borrar la fila, así que nunca pasa por `pending_delete`.
-  Future<void> delete(String id) async {
-    final db = await _db;
+  Future<void> delete(String id) async => deleteWith(await _db, id);
+
+  /// Igual que [delete], dentro de la transacción de otro repositorio.
+  static Future<void> deleteWith(DatabaseExecutor db, String id) async {
     final now = _now();
     await db.update(
       tableHouseholdServices,

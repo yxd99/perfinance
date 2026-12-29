@@ -3,7 +3,6 @@ import 'package:perfinance/core/observability/error_reporter.dart';
 import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
 import 'package:perfinance/features/auth/auth_provider.dart';
-import 'package:uuid/uuid.dart';
 
 final processAutomaticPaymentsServiceProvider = Provider<ProcessAutomaticPaymentsService>((ref) {
   return ProcessAutomaticPaymentsService(ref);
@@ -80,9 +79,7 @@ Future<int> processDueAutomaticPayments({
       from: date,
     );
     final expense = Expense(
-      // Id calculado: mismo pago y misma fecha dan el mismo egreso, también
-      // en un reintento o en otro teléfono.
-      id: const Uuid().v5(Uuid.NAMESPACE_OID, '${p.id}:${date.toIso8601String()}'),
+      id: automaticExpenseId(p.id, date),
       userId: userId,
       amount: p.amount,
       date: date,

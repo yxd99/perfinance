@@ -27,7 +27,7 @@ Out of scope: income, server push, contract number, any change in Supabase.
 - [x] T1 S12 Failing tests and fixes for the three defects · inline · commit `fix(automatic-payments): respect pause and sync before generating` · tests written after the fix, then checked by restoring the old behaviour (pause and pause-on-edit fail without it)
 - [x] T3 S1,S2,S13 Schema 18, model, repository, sync · inline · done before T2 because the pure rules use its model · commit `feat(services): store and sync household services` · suite 919 passed, 1 skipped; analyzer 9 infos
 - [x] T2 S2,S3,S5,S9 Pure rules: periods and dates, history summary, reminder plan · inline · commit `feat(services): add period, history and reminder rules` · 32 new tests; suite 951 passed, 1 skipped; analyzer 9 infos
-- [ ] T4 S3,S4,S6,S7,S8 Payment and link rules on SQLite · inline · after T3
+- [x] T4 S3,S4,S6,S7,S8 Payment and link rules on SQLite · inline · commit `feat(services): record, validate and link service payments` · 40 new tests, written with the code and checked by breaking three rules on purpose; suite and analyzer green (10 infos, one more use of a deprecated uuid constant)
 - [ ] T5 S1,S2,S4,S9,S10 List, form, payment sheet, detail with chart · inline · after T4
 - [ ] T6 S6,S7,S8,S11 Link and validation flows; Más, Mes, Egresos, Auto-pagos · inline · after T5
 - [ ] T7 S5,S7 Notifications: package, permissions, settings screen, scheduling · inline · after T4
