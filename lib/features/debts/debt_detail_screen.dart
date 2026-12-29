@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -99,7 +97,8 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
           final remaining = _debt.totalAmount - totalPaid;
           final overdue = isDebtOverdue(DebtWithPaid(debt: _debt, paid: totalPaid), DateTime.now());
           final installmentsPaid = _debt.amountPerInstallment > 0
-              ? (totalPaid / _debt.amountPerInstallment).floor()
+              // La tolerancia cubre los centavos que se pierden al redondear.
+              ? (totalPaid / _debt.amountPerInstallment + 0.001).floor()
               : 0;
 
           return ListView(
@@ -391,7 +390,9 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
   Future<void> _payInstallment(BuildContext context, double remaining) async {
     final installment = _debt.amountPerInstallment;
     if (installment <= 0) return;
-    await _openPayment(context, title: 'Pagar cuota', amount: math.min(installment, remaining));
+    // Si después de esta cuota faltaría menos de un peso, se paga todo.
+    final amount = remaining - installment < 1 ? remaining : installment;
+    await _openPayment(context, title: 'Pagar cuota', amount: amount);
   }
 
   Future<void> _payCustom(BuildContext context) => _openPayment(context, title: 'Pagar monto personalizado');

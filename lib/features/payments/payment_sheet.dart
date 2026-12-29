@@ -163,6 +163,10 @@ class _PaymentSheet extends ConsumerStatefulWidget {
 class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
   final _amount = TextEditingController();
 
+  /// Monto exacto con el que se abrió la hoja. El campo solo muestra pesos
+  /// enteros: mientras no se cambie el texto, se guarda este valor.
+  double? _exactAmount;
+
   /// El mismo id en cada reintento, para no registrar el pago dos veces.
   late final String _paymentId = widget.paymentId ?? const Uuid().v4();
 
@@ -190,6 +194,17 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
     super.dispose();
   }
 
+  void _fillAmount(double amount) {
+    _exactAmount = amount;
+    _amount.text = formatCurrency(amount);
+  }
+
+  double? _enteredAmount() {
+    final exact = _exactAmount;
+    if (exact != null && _amount.text == formatCurrency(exact)) return exact;
+    return parseCurrency(_amount.text);
+  }
+
   Future<void> _load() async {
     try {
       final data = await _readData();
@@ -204,12 +219,12 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
         _data = data;
         final payment = data.payment;
         if (payment != null) {
-          _amount.text = formatCurrency(payment.amount);
+          _fillAmount(payment.amount);
           _date = payment.date.toLocal();
           _accountId = payment.accountId;
         } else {
           final initial = widget.initialAmount;
-          if (initial != null && initial > 0) _amount.text = formatCurrency(initial);
+          if (initial != null && initial > 0) _fillAmount(initial);
           _accountId = methods.any((m) => m.id == last) ? last : null;
         }
       });
@@ -288,7 +303,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
     final data = _data;
     if (_saving || data == null) return;
     final remaining = widget.mode == _Mode.remaining;
-    final amount = remaining ? data.owed : parseCurrency(_amount.text);
+    final amount = remaining ? data.owed : _enteredAmount();
     if (amount == null || amount <= 0) return;
     setState(() {
       _saving = true;
@@ -528,7 +543,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
     final methods = ref.watch(paymentMethodsListProvider).valueOrNull ?? const <PaymentMethod>[];
     String money(double v) => '\$${formatCurrencyDisplay(v, hideValues)}';
     final remaining = widget.mode == _Mode.remaining;
-    final amount = parseCurrency(_amount.text) ?? 0;
+    final amount = _enteredAmount() ?? 0;
     final canSave = !_saving && (remaining || amount > 0);
 
     return Column(

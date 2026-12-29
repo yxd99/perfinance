@@ -575,6 +575,7 @@ class _DetailContentState extends ConsumerState<_DetailContent> {
     ref.invalidate(creditCardsListProvider);
     ref.invalidate(cardPaymentsByCardProvider(widget.card.id));
     ref.invalidate(paymentsProvider);
+    ref.invalidate(dashboardMinPaymentSummaryProvider);
     ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
           (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'credit_cards.push'),
         );

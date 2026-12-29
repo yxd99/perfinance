@@ -24,6 +24,7 @@ import 'package:perfinance/data/repositories/receivable_repository.dart';
 import 'package:perfinance/data/repositories/mirrored_debt_repository.dart';
 import 'package:perfinance/features/auth/auth_service.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payments_provider.dart';
+import 'package:perfinance/features/credit_cards/credit_card_payments_provider.dart';
 import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
 import 'package:perfinance/features/dashboard/dashboard_provider.dart';
 import 'package:perfinance/features/debts/debts_provider.dart';
@@ -192,6 +193,7 @@ class SyncService {
 
     _ref.invalidate(expensesListProvider);
     _ref.invalidate(paymentsProvider);
+    _ref.invalidate(cardPaymentsByCardProvider);
     _ref.invalidate(creditCardsListProvider);
     _ref.invalidate(debtsListProvider);
     _ref.invalidate(paymentMethodsListProvider);

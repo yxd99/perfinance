@@ -61,6 +61,11 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+Finder _installmentsPaid(String count) => find.descendant(
+  of: find.ancestor(of: find.text('Cuotas pagadas'), matching: find.byType(Row)).first,
+  matching: find.text(count),
+);
+
 Finder _button(String label) => find.widgetWithText(FilledButton, label);
 
 String? _amountText(WidgetTester tester) => tester.widget<TextField>(find.byKey(paymentAmountKey)).controller!.text;
@@ -92,6 +97,66 @@ void main() {
     expect(await debtStatus(db), 'active');
     expect(find.text('Pago de \$150.000 registrado.'), findsOneWidget);
     expect(find.text('desde Débito'), findsOneWidget);
+  });
+
+  testWidgets('las cuotas que no son exactas suman el total de la deuda', (tester) async {
+    useTallPhone(tester);
+    final db = await _debtDb(paid: 0);
+    await db.update(tableDebts, {'total_amount': 100000, 'number_of_installments': 3});
+    await tester.pumpWidget(paymentsApp(db, await _detail(db)));
+    await tester.pumpAndSettle();
+
+    for (var i = 1; i <= 3; i++) {
+      await _tap(tester, find.text('Pagar cuota'));
+      expect(_amountText(tester), '33.333');
+      await _tap(tester, _button('Registrar pago'));
+      final amounts = (await debtPayments(db)).map((r) => r['amount'] as double);
+      expect(amounts, hasLength(i));
+      expect(amounts.fold<double>(0, (a, b) => a + b), closeTo(100000 * i / 3, 0.001));
+      expect(_installmentsPaid('$i'), findsOneWidget);
+    }
+  });
+
+  testWidgets('las cuotas guardadas con dos decimales cuentan y la última cierra la deuda', (tester) async {
+    useTallPhone(tester);
+    final db = await _debtDb(paid: 0);
+    await db.update(tableDebts, {'total_amount': 100000, 'number_of_installments': 3});
+    await seedDebtPayment(db, 'p1', 33333.33);
+    await seedDebtPayment(db, 'p2', 33333.33);
+    await tester.pumpWidget(paymentsApp(db, await _detail(db)));
+    await tester.pumpAndSettle();
+    expect(_installmentsPaid('2'), findsOneWidget);
+
+    await _tap(tester, find.text('Pagar cuota'));
+    await _tap(tester, _button('Registrar pago'));
+    final amounts = (await debtPayments(db)).map((r) => r['amount'] as double);
+    expect(amounts.fold<double>(0, (a, b) => a + b), closeTo(100000, 0.001));
+  });
+
+  testWidgets('cambiar solo la cuenta de un pago no redondea su monto', (tester) async {
+    useTallPhone(tester);
+    final db = await _debtDb(paid: 33333.33);
+    await tester.pumpWidget(
+      paymentsApp(
+        db,
+        opener(
+          (context) => showEditPaymentSheet(context, kind: MovementKind.debtPayment, parentId: 'curso', paymentId: 'previo'),
+        ),
+      ),
+    );
+    await _tap(tester, find.text('abrir'));
+    await _tap(tester, find.byKey(paymentAccountFieldKey));
+    await _tap(tester, find.bySemanticsLabel('Efectivo'));
+    await _tap(tester, _button('Guardar cambios'));
+    final edited = (await debtPayments(db)).single;
+    expect(edited['payment_method_id'], 'efectivo');
+    expect(edited['amount'], 33333.33);
+
+    await _tap(tester, find.text('abrir'));
+    await tester.enterText(find.byKey(paymentAmountKey), '33334');
+    await tester.pumpAndSettle();
+    await _tap(tester, _button('Guardar cambios'));
+    expect((await debtPayments(db)).single['amount'], 33334);
   });
 
   testWidgets('«Otro monto» abre la hoja sin monto y con la cuenta', (tester) async {
