@@ -197,6 +197,11 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(paymentAmountKey)).controller!.text, '100.000');
     expect(_inAccountField('Débito'), findsOneWidget);
     expect(await cardPayments(db), isEmpty);
+    // Sentry prepara el evento con esperas reales, que pump no adelanta.
+    for (var i = 0; i < 200 && reported.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
     expect(reported, ['credit_cards.register_payment']);
 
     await _submit(tester, 'Intentar de nuevo');
