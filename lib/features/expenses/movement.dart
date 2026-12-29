@@ -139,3 +139,24 @@ List<Movement> buildMovements({
   }
   return (spent: spent, paid: paid);
 }
+
+/// Movimientos de un mismo día (hora local).
+class MovementDayGroup {
+  MovementDayGroup(this.day, this.movements);
+  final DateTime day;
+  final List<Movement> movements;
+
+  ({double spent, double paid}) get totals => movementTotals(movements);
+}
+
+/// Agrupa por día local, días más recientes primero; dentro del día se
+/// conserva el orden recibido.
+List<MovementDayGroup> groupMovementsByDay(List<Movement> movements) {
+  final byDay = <DateTime, List<Movement>>{};
+  for (final m in movements) {
+    final d = m.date.toLocal();
+    byDay.putIfAbsent(DateTime(d.year, d.month, d.day), () => []).add(m);
+  }
+  final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
+  return [for (final d in days) MovementDayGroup(d, byDay[d]!)];
+}

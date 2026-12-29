@@ -102,9 +102,10 @@ void main() {
     final now = DateTime.now();
     expect(find.text(monthNameEs(now.month)), findsOneWidget);
     expect(find.text('Gastado este mes'), findsOneWidget);
-    expect(find.text('\$150.000'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Gastado este mes \$150\.000\.')), findsOneWidget);
     expect(find.textContaining('para comparar'), findsOneWidget);
-    expect(find.text('POR CUENTA'), findsOneWidget);
+    expect(find.text('SALIÓ DE TUS CUENTAS'), findsOneWidget);
+    expect(find.text('CON TARJETA DE CRÉDITO'), findsOneWidget);
     expect(find.text('Visa Bancolombia'), findsOneWidget);
     expect(find.text('Efectivo'), findsOneWidget);
     expect(find.text('1 egreso'), findsWidgets);
@@ -113,7 +114,7 @@ void main() {
 
   testWidgets('lo gastado suma los pagos a deudas y no los pagos a tarjetas', (tester) async {
     await _pump(tester, debtPayment: 50000, cardPayment: 70000);
-    expect(find.text('\$200.000'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Gastado este mes \$200\.000\.')), findsOneWidget);
   });
 
   testWidgets('si fallan los pagos no muestra un total a medias y ofrece reintentar', (tester) async {

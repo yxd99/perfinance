@@ -16,8 +16,12 @@ import 'package:perfinance/features/dashboard/dashboard_account_expenses_screen.
 import 'package:perfinance/features/dashboard/dashboard_provider.dart';
 import 'package:perfinance/features/dashboard/debt_summary_copy.dart';
 import 'package:perfinance/features/dashboard/month_pace.dart';
+import 'package:perfinance/features/dashboard/payments_notice.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
+import 'package:perfinance/features/expenses/movement.dart';
 import 'package:perfinance/features/expenses/payments_provider.dart';
+import 'package:perfinance/features/expenses/widgets/spent_paid_breakdown.dart';
+import 'package:perfinance/features/payments/payment_history_row.dart';
 import 'package:perfinance/services/dashboard_service.dart';
 
 const double _gutter = 16;
@@ -84,8 +88,28 @@ class DashboardScreen extends ConsumerWidget {
                 onRetry: retrySpend,
               ),
             ),
+            if (spend.valueOrNull case final s? when s.paid != s.total) ...[
+              const SizedBox(height: 12),
+              _Group(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                    child: SpentPaidBreakdown(
+                      spent: s.total,
+                      cardPurchases: s.cardPurchases,
+                      cardPayments: s.cardPayments,
+                      paid: s.paid,
+                      hideValues: hideValues,
+                      noPaymentsNote: _isSameMonth(selectedMonth, now)
+                          ? 'No has registrado pagos este mes'
+                          : 'No registraste pagos en ${monthNameEs(selectedMonth.month).toLowerCase()}',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const PaymentsNoticeCard(),
             _AttentionRows(hideValues: hideValues, month: selectedMonth),
-            const _SectionHeader('Por cuenta'),
             spend.when(
               data: (s) => _AccountsGroup(spend: s, cards: cards, hideValues: hideValues, now: now),
               loading: () => const SizedBox.shrink(),
@@ -202,10 +226,57 @@ class _MonthNote extends StatelessWidget {
     final pace = paceSentence(spend);
     final ring = ringLabel(spend);
     final dayLine = ringDayLine(spend);
+    final paidLabel =
+        isCurrentMonth ? 'Pagado este mes' : 'Pagado en ${monthNameEs(spend.month.month).toLowerCase()}';
+    final paid = _money(spend.paid, hideValues);
+    final paidNote = spend.paid == spend.total && spend.paid > 0
+        ? (isCurrentMonth ? 'Este mes es igual a lo gastado' : 'Es igual a lo gastado')
+        : 'Salió de tus cuentas';
+    // Con texto grande el anillo no cabe al lado del monto.
+    final largeText = MediaQuery.textScalerOf(context).scale(10) >= 13;
+    final onHero = t.bodySmall?.copyWith(color: c.onHeroMuted);
+
+    Widget amountText(String value, TextStyle? style) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value, maxLines: 1, style: style?.copyWith(color: c.onHero, fontFeatures: kTabularFigures)),
+        );
+
+    final spentColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: t.labelLarge?.copyWith(color: c.onHeroMuted)),
+        if (!largeText && dayLine != null) ...[
+          const SizedBox(height: 2),
+          Text(dayLine, style: t.labelSmall?.copyWith(color: c.onHeroMuted, fontFeatures: kTabularFigures)),
+        ],
+        SizedBox(height: largeText ? 4 : 22),
+        amountText(amount, t.displaySmall),
+        const SizedBox(height: 2),
+        Text('Compras y pagos de deudas', style: onHero?.copyWith(color: c.onHero, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Text(
+          largeText && spend.lastMonthTotal > 0 ? '${ring.value} ${ring.caption}. $pace.' : pace,
+          style: onHero,
+        ),
+      ],
+    );
+
+    final paidTitle = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(paidLabel, style: t.labelLarge?.copyWith(color: c.onHero)),
+        Text(paidNote, style: onHero),
+      ],
+    );
+    final paidAmount = amountText(paid, t.headlineSmall?.copyWith(fontWeight: FontWeight.w800));
 
     return Semantics(
       container: true,
-      label: '$label: ${hideValues ? 'oculto' : amount}. $pace. ${ring.spoken}.${dayLine == null ? '' : ' $dayLine.'}',
+      label: '$label ${hideValues ? 'oculto' : amount}. $paidLabel ${hideValues ? 'oculto' : paid}. '
+          '$pace. ${ring.spoken}.${dayLine == null ? '' : ' $dayLine.'}',
       excludeSemantics: true,
       child: Container(
         decoration: BoxDecoration(
@@ -217,33 +288,32 @@ class _MonthNote extends StatelessWidget {
           painter: _GuillochePainter(color: c.onHeroSoft),
           child: Padding(
             padding: const EdgeInsets.all(_notePadding),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+                if (largeText)
+                  spentColumn
+                else
+                  Row(
                     children: [
-                      Text(label, style: t.labelLarge?.copyWith(color: c.onHeroMuted)),
-                      if (dayLine != null) ...[
-                        const SizedBox(height: 2),
-                        Text(dayLine, style: t.labelSmall?.copyWith(color: c.onHeroMuted, fontFeatures: kTabularFigures)),
-                        const SizedBox(height: 46),
-                      ] else
-                        const SizedBox(height: 64),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(amount, maxLines: 1, style: t.displaySmall?.copyWith(color: c.onHero)),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(pace, style: t.bodySmall?.copyWith(color: c.onHeroMuted)),
+                      Expanded(child: spentColumn),
+                      const SizedBox(width: 12),
+                      _PaceRing(fraction: ringFraction(spend), label: ring),
                     ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                _PaceRing(fraction: ringFraction(spend), label: ring),
+                Divider(height: 27, thickness: 1, color: c.onHeroSoft),
+                if (largeText) ...[
+                  paidTitle,
+                  const SizedBox(height: 4),
+                  paidAmount,
+                ] else
+                  Row(
+                    children: [
+                      Expanded(child: paidTitle),
+                      const SizedBox(width: 12),
+                      Flexible(child: paidAmount),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -556,50 +626,77 @@ class _AccountsGroup extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final display = ref.watch(expensePaymentDisplayProvider).valueOrNull;
+    final names = display?.movementNames;
     final monthName = monthNameEs(spend.month.month).toLowerCase();
-    if (spend.byAccount.isEmpty) {
-      return _Group(children: [_EmptyRow('Todavía no hay egresos en $monthName.')]);
-    }
     final cardById = {for (final c in cards) c.id: c};
     final isCurrent = _isSameMonth(spend.month, now);
+    final paid = spend.paidByAccount;
+    final byCard = spend.byCard;
 
-    return _Group(
-      children: [
-        for (final a in spend.byAccount)
-          _AccountRow(
-            id: a.paymentRef,
-            name: a.isCreditCard
-                ? (display?.cardAliases[a.paymentRef] ?? 'Tarjeta')
-                : (display?.methodNames[a.paymentRef] ?? 'Cuenta de ahorro'),
-            status: _statusFor(a, cardById[a.paymentRef], isCurrent),
-            amount: _money(a.total, hideValues),
-            onTap: () {
-              final name = a.isCreditCard
-                  ? (display?.cardAliases[a.paymentRef] ?? 'Tarjeta')
-                  : (display?.methodNames[a.paymentRef] ?? 'Cuenta de ahorro');
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => DashboardAccountExpensesScreen(
-                    alias: name,
-                    paymentType: a.paymentType,
-                    paymentRef: a.paymentRef,
-                    month: spend.month,
-                  ),
-                ),
-              );
-            },
+    void open(String name, String accountId) => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DashboardAccountExpensesScreen(alias: name, accountId: accountId, month: spend.month),
           ),
+        );
+
+    Widget paidRow(AccountPaid a) {
+      final id = a.accountId;
+      final name = id == null ? 'Sin cuenta' : names?.account(id) ?? 'Cuenta de ahorro';
+      return _AccountRow(
+        id: id ?? kNoAccountFilterId,
+        chip: id == null ? const NoAccountChip() : null,
+        name: name,
+        status: [
+          if (a.expenseCount > 0) _count(a.expenseCount, 'egreso'),
+          if (a.paymentCount > 0) _count(a.paymentCount, 'pago'),
+        ].join(' · '),
+        amount: _money(a.total, hideValues),
+        onTap: () => open(name, id ?? kNoAccountFilterId),
+      );
+    }
+
+    Widget cardRow(AccountSpend a) {
+      final name = names?.card(a.paymentRef) ?? 'Tarjeta';
+      return _AccountRow(
+        id: a.paymentRef,
+        name: name,
+        status: _cardStatus(a, cardById[a.paymentRef], isCurrent),
+        amount: _money(a.total, hideValues),
+        onTap: () => open(name, a.paymentRef),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (paid.isNotEmpty || byCard.isEmpty) ...[
+          _SectionHeader('Salió de tus cuentas', total: paid.isEmpty ? null : _money(spend.paid, hideValues)),
+          _Group(
+            children: [
+              if (paid.isEmpty)
+                _EmptyRow('Todavía no hay egresos ni pagos en $monthName.')
+              else
+                for (final a in paid) paidRow(a),
+            ],
+          ),
+        ],
+        if (byCard.isNotEmpty) ...[
+          _SectionHeader('Con tarjeta de crédito', total: _money(spend.cardPurchases, hideValues)),
+          _Group(children: [for (final a in byCard) cardRow(a)]),
+        ],
       ],
     );
   }
 
-  String _statusFor(AccountSpend a, CreditCard? card, bool isCurrent) {
+  String _count(int n, String noun) => n == 1 ? '1 $noun' : '$n ${noun}s';
+
+  String _cardStatus(AccountSpend a, CreditCard? card, bool isCurrent) {
     if (isCurrent && card != null && card.isActive) {
       final cut = cutOffStatus(card.cutOffDay, now);
       if (cut != null) return cut;
     }
-    return a.count == 1 ? '1 egreso' : '${a.count} egresos';
+    return '${_count(a.count, 'compra')} · ${a.count == 1 ? 'se paga' : 'se pagan'} después';
   }
 }
 
@@ -864,9 +961,10 @@ class _DeltaLabel extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader(this.title);
+  const _SectionHeader(this.title, {this.total});
 
   final String title;
+  final String? total;
 
   @override
   Widget build(BuildContext context) {
@@ -876,9 +974,17 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 28, 4, 8),
       child: Semantics(
         header: true,
-        child: Text(
-          title.toUpperCase(),
-          style: t.labelMedium?.copyWith(color: c.textMuted, letterSpacing: 0.8, fontWeight: FontWeight.w600),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title.toUpperCase(),
+                style: t.labelMedium?.copyWith(color: c.textMuted, letterSpacing: 0.8, fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (total != null)
+              Text(total!, style: t.labelMedium?.copyWith(color: c.textMuted, fontFeatures: kTabularFigures)),
+          ],
         ),
       ),
     );
@@ -934,10 +1040,14 @@ class _AccountRow extends ConsumerWidget {
     required this.status,
     this.amount,
     this.trailing,
+    this.chip,
     this.onTap,
   });
 
   final String id;
+
+  /// Reemplaza la ficha de color, p. ej. en «Sin cuenta».
+  final Widget? chip;
   final String name;
   final String status;
   final String? amount;
@@ -956,14 +1066,15 @@ class _AccountRow extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              Container(
-                width: 34,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: ref.accountHue(context, id),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
+              chip ??
+                  Container(
+                    width: 34,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: ref.accountHue(context, id),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -982,9 +1093,17 @@ class _AccountRow extends ConsumerWidget {
               ),
               const SizedBox(width: 12),
               if (amount != null)
-                Text(
-                  amount!,
-                  style: t.titleSmall?.copyWith(color: c.ink, fontWeight: FontWeight.w700, fontFeatures: kTabularFigures),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.36),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      amount!,
+                      maxLines: 1,
+                      style: t.titleSmall
+                          ?.copyWith(color: c.ink, fontWeight: FontWeight.w700, fontFeatures: kTabularFigures),
+                    ),
+                  ),
                 ),
               ?trailing,
             ],

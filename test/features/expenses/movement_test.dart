@@ -111,4 +111,25 @@ void main() {
       expect(m.fromWallet, isTrue);
     });
   });
+
+  test('agrupa por día local, días más recientes primero, con las dos cifras del día', () {
+    Movement m(String id, DateTime date, {bool onCard = false}) => Movement(
+          kind: MovementKind.expense,
+          id: id,
+          date: date,
+          amount: 200,
+          label: id,
+          accountLabel: '',
+          onCreditCard: onCard,
+        );
+    final groups = groupMovementsByDay([
+      m('a', DateTime(2026, 11, 15, 8)),
+      m('b', DateTime(2026, 11, 17)),
+      m('c', DateTime(2026, 11, 15, 20), onCard: true),
+    ]);
+    expect(groups.map((g) => g.day), [DateTime(2026, 11, 17), DateTime(2026, 11, 15)]);
+    expect(groups.last.movements.map((e) => e.id), ['a', 'c']);
+    expect(groups.last.totals, (spent: 400.0, paid: 200.0));
+    expect(groupMovementsByDay(const []), isEmpty);
+  });
 }

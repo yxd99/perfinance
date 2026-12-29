@@ -1,17 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/features/expenses/expense_date_filter.dart';
 import 'package:perfinance/features/expenses/expense_list_formatting.dart';
-
-Expense _expense(String id, DateTime date, {double amount = 1000, String? description}) => Expense(
-      id: id,
-      userId: 'u1',
-      amount: amount,
-      date: date,
-      paymentType: 'payment_method',
-      paymentRef: 'm1',
-      description: description,
-    );
 
 void main() {
   group('expenseRowText', () {
@@ -36,24 +25,6 @@ void main() {
       final t = expenseRowText('[Wallet]:', 'Visa');
       expect(t.title, 'Visa');
       expect(t.fromWallet, isTrue);
-    });
-  });
-
-  group('groupExpensesByDay', () {
-    test('agrupa por día local, días más recientes primero, con total por día', () {
-      final groups = groupExpensesByDay([
-        _expense('a', DateTime(2026, 11, 15, 9), amount: 100),
-        _expense('b', DateTime(2026, 11, 17, 8), amount: 200),
-        _expense('c', DateTime(2026, 11, 15, 20), amount: 300),
-      ]);
-      expect(groups.map((g) => g.day), [DateTime(2026, 11, 17), DateTime(2026, 11, 15)]);
-      expect(groups.last.expenses.map((e) => e.id), ['a', 'c']);
-      expect(groups.last.total, 400);
-      expect(groups.first.total, 200);
-    });
-
-    test('lista vacía devuelve cero grupos', () {
-      expect(groupExpensesByDay(const []), isEmpty);
     });
   });
 

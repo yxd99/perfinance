@@ -7,6 +7,7 @@ import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
 import 'package:perfinance/features/expenses/expense_date_filter.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
 import 'package:perfinance/features/expenses/expenses_screen.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,6 +25,7 @@ Widget _app(List<Expense> all, List<Expense> filtered) => ProviderScope(
       overrides: [
         expensesListProvider.overrideWith((ref) async => all),
         filteredExpensesListProvider.overrideWith((ref) async => filtered),
+        paymentsProvider.overrideWith((ref) async => const Payments()),
         creditCardsListProvider.overrideWith((ref) async => []),
         paymentMethodsListProvider.overrideWith((ref) async => []),
         expensePaymentDisplayProvider.overrideWith(

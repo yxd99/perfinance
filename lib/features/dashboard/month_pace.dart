@@ -277,6 +277,10 @@ String paceSentence(MonthSpend s) {
     return pct > 0 ? '$pct% más que $suffix' : '${-pct}% menos que $suffix';
   }
 
+  if (s.total == 0 && s.paid == 0 && s.toSameDay == 0) {
+    return 'Todavía no hay movimientos en ${monthNameEs(s.month.month).toLowerCase()}';
+  }
+
   if (s.isInProgress) {
     if (s.lastMonthToSameDay > 0) {
       return compare(s.toSameDay, s.lastMonthToSameDay, 'a esta altura de $prevName');
@@ -285,10 +289,10 @@ String paceSentence(MonthSpend s) {
       final pct = (s.total / s.lastMonthTotal * 100).round();
       return '$pct% de lo que gastaste en $prevName';
     }
-    return 'Sin egresos en $prevName para comparar';
+    return 'Sin gastos en $prevName para comparar';
   }
   if (s.lastMonthTotal > 0) return compare(s.total, s.lastMonthTotal, 'en $prevName');
-  return 'Sin egresos en $prevName para comparar';
+  return 'Sin gastos en $prevName para comparar';
 }
 
 /// Estado del próximo corte de una tarjeta si cae dentro de una semana; si no, null.

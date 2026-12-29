@@ -1,4 +1,3 @@
-import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/features/expenses/expense_date_filter.dart';
 
 /// Prefijo que pone la edge function `log-wallet-expense` en la descripción.
@@ -23,27 +22,6 @@ ExpenseRowText expenseRowText(String? description, String accountAlias) {
   final fromWallet = raw.startsWith(kWalletPrefix);
   final text = fromWallet ? raw.substring(kWalletPrefix.length).trim() : raw;
   return ExpenseRowText(title: text.isEmpty ? accountAlias : text, fromWallet: fromWallet);
-}
-
-/// Egresos de un mismo día (hora local).
-class ExpenseDayGroup {
-  ExpenseDayGroup(this.day, this.expenses);
-  final DateTime day;
-  final List<Expense> expenses;
-
-  double get total => expenses.fold<double>(0, (s, e) => s + e.amount);
-}
-
-/// Agrupa por día local, días más recientes primero; dentro del día se
-/// conserva el orden recibido.
-List<ExpenseDayGroup> groupExpensesByDay(List<Expense> expenses) {
-  final byDay = <DateTime, List<Expense>>{};
-  for (final e in expenses) {
-    final d = e.date.toLocal();
-    byDay.putIfAbsent(DateTime(d.year, d.month, d.day), () => []).add(e);
-  }
-  final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
-  return [for (final d in days) ExpenseDayGroup(d, byDay[d]!)];
 }
 
 /// «15 nov», o «15 nov 2025» si no es del año de [now].

@@ -221,7 +221,7 @@ void main() {
     });
     test('sin mes anterior', () {
       expect(paceSentence(spend(toSameDay: 60, lastToSameDay: 0, total: 60)),
-          'Sin egresos en octubre para comparar');
+          'Sin gastos en octubre para comparar');
     });
     test('mes cerrado compara totales', () {
       expect(paceSentence(spend(toSameDay: 0, lastToSameDay: 0, total: 90, lastTotal: 100, inProgress: false)),
