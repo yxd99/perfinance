@@ -66,33 +66,36 @@ class RowActionsButton extends StatelessWidget {
         final t = Theme.of(ctx).textTheme;
         return SafeArea(
           top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.titleSmall?.copyWith(color: c.textMuted),
-                ),
-              ),
-              for (final a in actions)
-                ListTile(
-                  leading: a.icon == null ? null : Icon(a.icon, color: a.destructive ? c.danger : c.ink),
-                  title: Text(
-                    a.label,
-                    style: TextStyle(color: a.destructive ? c.danger : c.ink, fontWeight: FontWeight.w600),
+          // Con texto grande las acciones no caben en la hoja: se desplazan.
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.titleSmall?.copyWith(color: c.textMuted),
                   ),
-                  onTap: () => Navigator.pop(ctx, a),
                 ),
-              ListTile(
-                title: Text('Cancelar', style: TextStyle(color: c.textMuted)),
-                onTap: () => Navigator.pop(ctx),
-              ),
-            ],
+                for (final a in actions)
+                  ListTile(
+                    leading: a.icon == null ? null : Icon(a.icon, color: a.destructive ? c.danger : c.ink),
+                    title: Text(
+                      a.label,
+                      style: TextStyle(color: a.destructive ? c.danger : c.ink, fontWeight: FontWeight.w600),
+                    ),
+                    onTap: () => Navigator.pop(ctx, a),
+                  ),
+                ListTile(
+                  title: Text('Cancelar', style: TextStyle(color: c.textMuted)),
+                  onTap: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
           ),
         );
       },

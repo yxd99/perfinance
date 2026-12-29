@@ -68,4 +68,33 @@ void main() {
     expect(find.text('Hoy'), findsWidgets);
     expect(find.byType(Dismissible), findsOneWidget);
   });
+
+  testWidgets('fila de una API key muestra el título sin prefijo y el alias como marcador', (tester) async {
+    final e = _expense('a', '[CASA]: Panadería');
+    await tester.pumpWidget(_app([e], [e]));
+    await tester.pumpAndSettle();
+    expect(find.text('Panadería'), findsOneWidget);
+    expect(find.text('CASA'), findsOneWidget);
+    expect(find.text('[CASA]: Panadería'), findsNothing);
+  });
+
+  testWidgets('en 360 px un alias largo se recorta sin empujar la cuenta ni el monto', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    const alias = 'AUTOMATIZACIÓN DEL BANCO';
+    final e = _expense('a', '[$alias]: Panadería');
+    await tester.pumpWidget(_app([e], [e]));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final marker = tester.widget<Text>(find.text(alias));
+    expect(marker.maxLines, 1);
+    expect(marker.overflow, TextOverflow.ellipsis);
+    final row = find.byType(Dismissible);
+    expect(tester.getSize(find.descendant(of: row, matching: find.text('Nequi'))).width, greaterThanOrEqualTo(64));
+    final amount = find.descendant(of: row, matching: find.textContaining(r'$'));
+    expect(tester.getRect(amount).right, lessThanOrEqualTo(360));
+  });
 }

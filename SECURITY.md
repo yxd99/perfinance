@@ -23,7 +23,7 @@ de seguridad y se da crédito a quien lo reportó, si lo desea.
 Dentro del alcance:
 
 - Acceso a datos de otro usuario (políticas RLS de Supabase, Edge Functions).
-- Fuga de credenciales o tokens (`shortcut_tokens`, claves de API).
+- Fuga de credenciales o tokens (API keys de los atajos y automatizaciones, demás claves).
 - Ejecución de código o escalamiento de privilegios en los workflows de GitHub Actions.
 
 Fuera del alcance:

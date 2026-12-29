@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:perfinance/core/config/supabase_config.dart';
 import 'package:perfinance/core/observability/error_reporter.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
@@ -11,9 +12,9 @@ import 'package:perfinance/services/sync_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Configura el registro automático de egresos al pagar con Apple Wallet:
-/// genera el token personal que usa el atajo de iOS para llamar a la edge
-/// function `log-wallet-expense` sin abrir la app, y asigna las tarjetas de
-/// Wallet que la función no pudo reconocer por nombre.
+/// explica el atajo de iOS que llama a la edge function `log-wallet-expense`
+/// sin abrir la app, enlaza a las API keys que lo autentican y asigna las
+/// tarjetas de Wallet que la función no pudo reconocer por nombre.
 class WalletShortcutScreen extends ConsumerStatefulWidget {
   const WalletShortcutScreen({super.key});
 
@@ -22,10 +23,6 @@ class WalletShortcutScreen extends ConsumerStatefulWidget {
 }
 
 class _WalletShortcutScreenState extends ConsumerState<WalletShortcutScreen> {
-  String? _token;
-  bool _loading = false;
-  String? _error;
-
   /// Filas de `wallet_cards` (solo en la nube); null mientras carga.
   List<Map<String, dynamic>>? _walletCards;
   String? _walletCardsError;
@@ -92,27 +89,6 @@ class _WalletShortcutScreenState extends ConsumerState<WalletShortcutScreen> {
 
   String get _url => '${SupabaseConfig.url}/functions/v1/log-wallet-expense';
 
-  Future<void> _generate() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final token = await Supabase.instance.client.rpc(
-        'create_shortcut_token',
-        params: {'p_utc_offset_minutes': DateTime.now().timeZoneOffset.inMinutes},
-      );
-      if (!mounted) return;
-      setState(() => _token = token as String);
-    } catch (e, st) {
-      ErrorReporter.capture(e, st, operation: 'wallet_shortcut.create_token');
-      if (!mounted) return;
-      setState(() => _error = 'No se pudo generar el token. Revisa la conexión e intenta de nuevo.');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
   Future<void> _copy(String label, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
     if (!mounted) return;
@@ -139,8 +115,8 @@ class _WalletShortcutScreenState extends ConsumerState<WalletShortcutScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              'Registra un egreso automáticamente cada vez que pagas con Apple Wallet, sin abrir la app. '
-              'Aparece en Egresos como "[Wallet]: comercio" en la siguiente sincronización.',
+              'Registra un egreso cada vez que pagas con Apple Wallet. En Egresos aparece como «[WALLET]: comercio», '
+              'con el alias de tu API key. Los anteriores siguen como «[Wallet]: comercio».',
               style: t.bodyMedium?.copyWith(color: c.textMuted),
             ),
           ),
@@ -148,23 +124,9 @@ class _WalletShortcutScreenState extends ConsumerState<WalletShortcutScreen> {
           _Group(
             children: [
               _CopyRow(label: 'URL', value: _url, onCopy: () => _copy('URL', _url)),
-              if (_token != null)
-                _CopyRow(label: 'Token', value: _token!, onCopy: () => _copy('Token', _token!)),
-              _ActionRow(
-                icon: CupertinoIcons.lock,
-                label: _token == null ? 'Generar token' : 'Generar otro token',
-                loading: _loading,
-                onTap: _loading ? null : _generate,
-              ),
+              const _ApiKeysRow(),
             ],
           ),
-          _Footnote(
-            _token != null
-                ? 'Cópialo ahora: no se vuelve a mostrar. Generar uno nuevo deja sin efecto el anterior.'
-                : 'Generar un token nuevo deja sin efecto el anterior.',
-            color: _token != null ? c.warning : null,
-          ),
-          if (_error != null) _InlineError(message: _error!, onRetry: _generate),
           _SectionHeader(
             'Tarjetas de Wallet',
             trailing: IconButton(
@@ -196,12 +158,11 @@ class _WalletShortcutScreenState extends ConsumerState<WalletShortcutScreen> {
           const _SectionHeader('Configurar el atajo'),
           const _Group(
             children: [
-              _Step(1, 'En Atajos → Automatización, abre la automatización "Transaction" de Wallet y elige "Run Immediately".'),
-              _Step(2, 'Borra la acción "Open URL" y agrega "Get Contents of URL" con la URL de arriba.'),
-              _Step(3, 'Method: POST. En Headers agrega "Authorization" con valor "Bearer " seguido del token.'),
-              _Step(4, 'Request Body: JSON, con tres campos de texto: amount, merchant y card.'),
-              _Step(5, 'En cada campo toca el valor, elige "Shortcut Input" y selecciona Amount, Merchant y Card respectivamente.'),
-              _Step(6, 'Si el nombre de la tarjeta en Wallet no se parece al de Perfinance, el primer pago la deja en "Tarjetas de Wallet" para que la asignes.'),
+              _Step(1, 'En Atajos → Automatización, abre la automatización «Transaction» de Wallet y elige «Run Immediately».'),
+              _Step(2, 'Borra «Open URL» y agrega «Get Contents of URL» con la URL de arriba.'),
+              _Step(3, 'Method: POST. En Headers agrega «Authorization» con «Bearer » seguido de tu API key.'),
+              _Step(4, 'Request Body: JSON con tres campos de texto: amount, merchant y card.'),
+              _Step(5, 'En cada campo elige «Shortcut Input» y selecciona Amount, Merchant y Card.'),
             ],
           ),
         ],
@@ -270,10 +231,9 @@ class _Group extends StatelessWidget {
 }
 
 class _Footnote extends StatelessWidget {
-  const _Footnote(this.text, {this.color});
+  const _Footnote(this.text);
 
   final String text;
-  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -281,7 +241,7 @@ class _Footnote extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color ?? context.colors.textMuted),
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.textMuted),
       ),
     );
   }
@@ -404,38 +364,37 @@ class _CopyRow extends StatelessWidget {
   }
 }
 
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({required this.icon, required this.label, required this.loading, required this.onTap});
-  final IconData icon;
-  final String label;
-  final bool loading;
-  final VoidCallback? onTap;
+class _ApiKeysRow extends StatelessWidget {
+  const _ApiKeysRow();
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final t = Theme.of(context).textTheme;
     return Semantics(
       button: true,
-      enabled: onTap != null,
       child: InkWell(
-        onTap: onTap,
+        onTap: () => context.push('/api-keys'),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
+          constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
               children: [
-                if (loading)
-                  const SizedBox(width: 20, height: 20, child: CircularProgressIndicator.adaptive(strokeWidth: 2))
-                else
-                  Icon(icon, size: 20, color: c.accent),
+                Icon(Icons.key_outlined, size: 22, color: c.accent),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    label,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.accent, fontWeight: FontWeight.w600),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('API keys', style: t.bodyLarge?.copyWith(color: c.ink)),
+                      const SizedBox(height: 2),
+                      Text('Crea o rota la que usa tu atajo', style: t.bodySmall?.copyWith(color: c.textMuted)),
+                    ],
                   ),
                 ),
+                const SizedBox(width: 12),
+                Icon(CupertinoIcons.chevron_right, size: 16, color: c.textMuted),
               ],
             ),
           ),

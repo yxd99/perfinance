@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -616,6 +618,13 @@ class _ExpenseRow extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
     final text = expenseRowText(expense.description, accountAlias);
     final amount = '\$${formatCurrencyDisplay(expense.amount, hideValues)}';
+    // Con texto grande el monto baja a su propia línea para que el marcador y la
+    // cuenta se alcancen a leer.
+    final largeText = MediaQuery.textScalerOf(context).scale(100) > 115;
+    final amountText = Text(
+      amount,
+      style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: kTabularFigures),
+    );
 
     return Semantics(
       container: true,
@@ -659,30 +668,35 @@ class _ExpenseRow extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              if (text.fromWallet) ...[
-                                const _WalletMarker(),
-                                const SizedBox(width: 6),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  accountAlias,
-                                  style: t.bodySmall?.copyWith(color: c.textMuted),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                          LayoutBuilder(
+                            builder: (context, constraints) => Row(
+                              children: [
+                                if (text.keyAlias case final alias?) ...[
+                                  // El marcador cede antes que la cuenta.
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: clampDouble(constraints.maxWidth - 6 - 64, 0, 150),
+                                    ),
+                                    child: _KeyMarker(alias),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    accountAlias,
+                                    style: t.bodySmall?.copyWith(color: c.textMuted),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
+                          if (largeText) FittedBox(fit: BoxFit.scaleDown, child: amountText),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Text(
-                      amount,
-                      style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: kTabularFigures),
-                    ),
+                    if (!largeText) ...[const SizedBox(width: 12), amountText],
                     RowActionsButton(
                       title: text.title,
                       actions: [
@@ -708,8 +722,10 @@ class _ExpenseRow extends ConsumerWidget {
   }
 }
 
-class _WalletMarker extends StatelessWidget {
-  const _WalletMarker();
+class _KeyMarker extends StatelessWidget {
+  const _KeyMarker(this.alias);
+
+  final String alias;
 
   @override
   Widget build(BuildContext context) {
@@ -721,8 +737,10 @@ class _WalletMarker extends StatelessWidget {
         border: Border.all(color: c.divider),
       ),
       child: Text(
-        'Wallet',
+        alias,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c.textMuted),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }

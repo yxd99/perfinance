@@ -274,7 +274,7 @@ Warm paper and ink with a single purple voice, five banknote hues for identity, 
 - **Body Small** (400, 12): one-line status under a row ("3 egresos"), pace sentence on the note, validation errors.
 - **Label** (600, 14): field labels ("Monto", "Cuenta"), the note's "Gastado este mes".
 - **Label Medium** (600, 12, +0.8 tracking, uppercase): inset-group section headers ("POR CUENTA", "DEUDA").
-- **Label Small** (11; 600 selected / 500 unselected): tab labels, "de 30 días", the "Wallet" marker. 11pt is the floor.
+- **Label Small** (11; 600 selected / 500 unselected): tab labels, "de 30 días", the API key marker. 11pt is the floor.
 
 All sizes come from the theme's scale and scale with the user's text size; screens do not hard-code point sizes.
 
@@ -305,7 +305,7 @@ Flat by default. Depth comes from tone: Clean Paper groups sit on Banknote Paper
 
 ## Shapes
 
-Gentle, consistent corners. 14pt for cards and the month note; 12pt for inset groups, inputs, primary buttons, attention rows and summary bars; 8pt for small tap areas such as the month title; 4pt for the row-sized note chip and the "Wallet" marker; 3pt for the mini note chip in chips and the expense list. The "+" is a full circle. Account chips are rectangles in banknote proportion (34×22, 22×14), never circles; a circle tile around an icon is not part of this world.
+Gentle, consistent corners. 14pt for cards and the month note; 12pt for inset groups, inputs, primary buttons, attention rows and summary bars; 8pt for small tap areas such as the month title; 4pt for the row-sized note chip and the API key marker; 3pt for the mini note chip in chips and the expense list. The "+" is a full circle. Account chips are rectangles in banknote proportion (34×22, 22×14), never circles; a circle tile around an icon is not part of this world.
 
 The month note carries the guilloché: concentric 0.6pt hairlines every 7pt radiating from the ring's centre, clipped clear of the ring so the day stays legible, plus a 48-petal rosette band (0.7pt) around the ring. Engraving appears only inside the month note.
 
@@ -356,8 +356,8 @@ Native Cupertino sliding segmented control for date filters in Egresos ("Hoy", "
 ### Banners
 Sync: track background, small accent spinner, "Sincronizando datos...". Offline: warning-soft background, warning text, "Sin conexión. Los datos se sincronizarán al recuperar la red."
 
-### Wallet marker
-A 4pt-radius outlined tag ("Wallet") in label small faded ink next to expenses created by the Apple Wallet shortcut.
+### API key marker
+A 4pt-radius outlined tag in label small faded ink with the alias of the API key that created the expense ("CASA"; "Wallet" on earlier ones). A long alias truncates with an ellipsis and never pushes the amount out.
 
 ### Motion
 Platform transitions: Cupertino push on iOS, fade-upwards on Android; sheets rise and dismiss by swipe. The pace ring fill is the only custom animation and respects Reduce Motion. Theme switches snap rather than interpolate colours.
