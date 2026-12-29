@@ -13,6 +13,7 @@ const List<String> pushedTables = [
   tableAutomaticPayments,
   tableReceivables,
   tableReceivablePayments,
+  tableHouseholdServices,
 ];
 
 /// Cantidad de filas locales que todavía no llegaron a Supabase.

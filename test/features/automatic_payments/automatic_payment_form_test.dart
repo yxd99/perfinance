@@ -100,7 +100,7 @@ void main() {
       expect(find.text('Ingresa un día entre 1 y 31'), findsNothing);
     });
 
-    testWidgets('dropdown muestra exactamente 4 opciones de frecuencia', (tester) async {
+    testWidgets('dropdown muestra exactamente 5 opciones de frecuencia', (tester) async {
       await tester.pumpWidget(buildForm());
       await tester.pumpAndSettle();
 
@@ -111,6 +111,7 @@ void main() {
 
       // En un DropdownButton abierto, las opciones aparecen en overlay
       expect(find.text('Mensual'), findsWidgets);
+      expect(find.text('Bimestral'), findsAtLeastNWidgets(1));
       expect(find.text('Trimestral'), findsAtLeastNWidgets(1));
       expect(find.text('Semestral'), findsAtLeastNWidgets(1));
       expect(find.text('Anual'), findsAtLeastNWidgets(1));

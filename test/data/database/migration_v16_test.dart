@@ -60,7 +60,8 @@ void main() {
     expect((await db.query(tablePaymentMethods)).single['color_slot'], isNull);
     // Sin cursor, la próxima bajada trae el color que otro dispositivo ya eligió.
     final cursors = {for (final r in await db.query(tableSyncCursors)) r['table_name']};
-    expect(cursors, {tableExpenses});
+    // La migración a v18 también suelta el de egresos.
+    expect(cursors, isEmpty);
   });
 }
 

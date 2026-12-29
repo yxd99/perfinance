@@ -13,6 +13,8 @@ import 'package:perfinance/data/repositories/credit_card_repository.dart';
 import 'package:perfinance/data/models/debt.dart';
 import 'package:perfinance/data/models/debt_payment.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
+import 'package:perfinance/data/models/household_service.dart';
+import 'package:perfinance/data/repositories/household_service_repository.dart';
 import 'package:perfinance/data/repositories/debt_payment_repository.dart';
 import 'package:perfinance/data/repositories/debt_repository.dart';
 import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
@@ -256,6 +258,7 @@ class SyncService {
     final debtRepo = _ref.read(debtRepositoryProvider);
     final debtPayRepo = _ref.read(debtPaymentRepositoryProvider);
     final autoPayRepo = _ref.read(automaticPaymentRepositoryProvider);
+    final serviceRepo = _ref.read(householdServiceRepositoryProvider);
     final receivableRepo = _ref.read(receivableRepositoryProvider);
     final receivablePayRepo = _ref.read(receivablePaymentRepositoryProvider);
 
@@ -311,10 +314,12 @@ class SyncService {
         switch (pushActionFor(e.syncStatus)) {
           case PushAction.delete:
             await expTable.delete().eq('id', e.id);
-            await expRepo.deleteLocal(e.id);
+            await expRepo.confirmDeleted(e.id);
+          case PushAction.upsert when expenseYieldsToRemote(e):
+            await _pushGeneratedExpense(e, expRepo);
           case PushAction.upsert:
             await expTable.upsert(_toRemoteExpense(e), onConflict: 'id');
-            await expRepo.markSynced(e.id);
+            await expRepo.markSynced(e);
           case PushAction.skip:
             break;
         }
@@ -408,6 +413,34 @@ class SyncService {
       }
     }
 
+    final servicesTable = _supabase.from('household_services');
+    for (final s in await serviceRepo.getPendingForPush(userId)) {
+      try {
+        final payload = householdServicePayload(s);
+        // Una fila por pedido, nunca en lote: PostgREST toma las columnas de
+        // todas las filas y escribiría null en el deleted_at de las que lo
+        // omiten, con lo que reviviría servicios eliminados.
+        if (serviceYieldsToRemote(s)) {
+          final inserted = await servicesTable
+              .upsert(payload, onConflict: 'id', ignoreDuplicates: true)
+              .select('id');
+          await serviceRepo.markSynced(s);
+          if (inserted.isEmpty) {
+            final remote = await servicesTable.select().eq('id', s.id).maybeSingle();
+            if (remote != null) {
+              await serviceRepo.upsertFromRemote(HouseholdService.fromJson(remote));
+            }
+          }
+        } else {
+          await servicesTable.upsert(payload, onConflict: 'id');
+          await serviceRepo.markSynced(s);
+        }
+      } catch (e, st) {
+        if (e is AuthException) rethrow;
+        _reportPushError(e, st, 'household_services', s.id, s.syncStatus);
+      }
+    }
+
     for (final r in await receivableRepo.getPendingForPush(userId)) {
       try {
         switch (pushActionFor(r.syncStatus)) {
@@ -454,6 +487,7 @@ class SyncService {
     final debtRepo = _ref.read(debtRepositoryProvider);
     final debtPayRepo = _ref.read(debtPaymentRepositoryProvider);
     final autoPayRepo = _ref.read(automaticPaymentRepositoryProvider);
+    final serviceRepo = _ref.read(householdServiceRepositoryProvider);
     final receivableRepo = _ref.read(receivableRepositoryProvider);
     final receivablePayRepo = _ref.read(receivablePaymentRepositoryProvider);
 
@@ -523,19 +557,7 @@ class SyncService {
     for (final map in expRes) {
       final id = map['id'] as String;
       remoteExpenseIds.add(id);
-      final e = Expense(
-        id: id,
-        userId: map['user_id'] as String,
-        amount: (map['amount'] as num).toDouble(),
-        date: parseDateOnly(map['date'] as String),
-        paymentType: map['payment_type'] as String,
-        paymentRef: map['payment_ref'] as String,
-        description: map['description'] as String?,
-        syncStatus: 'synced',
-        updatedAt: map['updated_at']?.toString(),
-        createdAt: map['created_at']?.toString(),
-      );
-      await expRepo.upsertFromRemote(e);
+      await expRepo.upsertFromRemote(_expenseFromRemote(map));
     }
     await _applyTombstones(
       tombstones,
@@ -724,6 +746,12 @@ class SyncService {
       autoPayRepo.deleteLocal,
     );
 
+    // Sin tombstones: un servicio eliminado baja como fila con deleted_at.
+    final serviceRes = await _selectChanged('household_services', cursors, userId: userId);
+    for (final map in serviceRes) {
+      await serviceRepo.upsertFromRemote(HouseholdService.fromJson(map));
+    }
+
     await _pullMirroredDebts(userId);
     await _savePullCursors(db, cursors);
   }
@@ -866,6 +894,46 @@ class SyncService {
   Map<String, dynamic> _toRemotePaymentMethod(PaymentMethod p) {
     return remotePayload(p.toJson());
   }
+
+  /// Sube un cobro generado aquí sin pisar lo que haya en la nube: si otro
+  /// teléfono lo eliminó, lo quita; si ya existe, se queda con esa versión.
+  Future<void> _pushGeneratedExpense(Expense e, ExpenseRepository expRepo) async {
+    final expTable = _supabase.from('expenses');
+    if (await expTable.select('id').eq('id', e.id).maybeSingle() == null) {
+      final deleted = await _supabase
+          .from('deleted_records')
+          .select('record_id')
+          .eq('table_name', 'expenses')
+          .eq('record_id', e.id)
+          .limit(1);
+      if (deleted.isNotEmpty) {
+        await expRepo.deleteLocal(e.id);
+        return;
+      }
+    }
+    await expTable.upsert(_toRemoteExpense(e), onConflict: 'id', ignoreDuplicates: true);
+    await expRepo.markSynced(e);
+    final remote = await expTable.select().eq('id', e.id).maybeSingle();
+    if (remote != null) await expRepo.upsertFromRemote(_expenseFromRemote(remote));
+  }
+
+  Expense _expenseFromRemote(Map<String, dynamic> map) => Expense(
+        id: map['id'] as String,
+        userId: map['user_id'] as String,
+        amount: (map['amount'] as num).toDouble(),
+        date: parseDateOnly(map['date'] as String),
+        paymentType: map['payment_type'] as String,
+        paymentRef: map['payment_ref'] as String,
+        description: map['description'] as String?,
+        serviceId: map['service_id'] as String?,
+        serviceDueDate: map['service_due_date'] == null
+            ? null
+            : parseDateOnly(map['service_due_date'] as String),
+        serviceValidatedAt: map['service_validated_at']?.toString(),
+        syncStatus: 'synced',
+        updatedAt: map['updated_at']?.toString(),
+        createdAt: map['created_at']?.toString(),
+      );
 
   Map<String, dynamic> _toRemoteExpense(Expense e) {
     return remotePayload(e.toJson());

@@ -60,9 +60,9 @@ void main() {
   test('no revive el egreso que se borró y sigue pendiente de subir', () async {
     await autoRepo.insert(payment());
     await process(DateTime(2027, 1, 22));
-    final id = (await expenseRepo.getAll('user-1')).single.id;
-    await expenseRepo.markSynced(id);
-    await expenseRepo.delete(id);
+    final charge = (await expenseRepo.getAll('user-1')).single;
+    await expenseRepo.markSynced(charge);
+    await expenseRepo.delete(charge.id);
     await autoRepo.updateNextRunDate('auto-1', DateTime(2027, 1, 22));
 
     expect(await process(DateTime(2027, 1, 22)), 0);

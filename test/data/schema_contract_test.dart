@@ -8,6 +8,7 @@ import 'package:perfinance/data/models/credit_card.dart';
 import 'package:perfinance/data/models/debt.dart';
 import 'package:perfinance/data/models/debt_payment.dart';
 import 'package:perfinance/data/models/expense.dart';
+import 'package:perfinance/data/models/household_service.dart';
 import 'package:perfinance/data/models/min_payment_config.dart';
 import 'package:perfinance/data/models/payment_method.dart';
 import 'package:perfinance/data/models/receivable.dart';
@@ -45,6 +46,8 @@ void main() {
       paymentType: 'credit_card',
       paymentRef: 'r',
     ).toJson(),
+    'household_services':
+        HouseholdService(id: 'x', userId: 'u', name: 'n', kind: 'agua').toJson(),
     'card_payments': CardPayment(id: 'x', cardId: 'c', amount: 1, date: date).toJson(),
     'min_payment_configs': MinPaymentConfig(
       id: 'x',

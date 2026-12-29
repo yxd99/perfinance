@@ -3,7 +3,7 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 const String _dbName = 'perfinance.db';
-const int appSchemaVersion = 17;
+const int appSchemaVersion = 18;
 
 const String tableCreditCards = 'credit_cards';
 const String tablePaymentMethods = 'payment_methods';
@@ -17,6 +17,7 @@ const String tableReceivables = 'receivables';
 const String tableReceivablePayments = 'receivable_payments';
 const String tableMirroredDebts = 'mirrored_debts';
 const String tableMirroredDebtPayments = 'mirrored_debt_payments';
+const String tableHouseholdServices = 'household_services';
 const String tableSyncCursors = 'sync_cursors';
 
 /// Última marca de tiempo del servidor ya bajada por tabla. Vive en la misma
@@ -290,6 +291,64 @@ Future<void> upgradeAppSchema(Database db, int oldVersion, int newVersion) async
   if (oldVersion < 17) {
     await _upgradeToKeepHistory(db);
   }
+  if (oldVersion < 18) {
+    await _addColumnIfMissing(db, tableExpenses, 'service_id', 'TEXT');
+    await _addColumnIfMissing(db, tableExpenses, 'service_due_date', 'TEXT');
+    await _addColumnIfMissing(db, tableExpenses, 'service_validated_at', 'TEXT');
+    await _addColumnIfMissing(db, tableExpenses, 'auto_generated', 'INTEGER NOT NULL DEFAULT 0');
+    await _createHouseholdServices(db);
+    await _forgetCursors(db, [tableExpenses]);
+  }
+}
+
+/// Servicios del hogar y el índice con el que se busca el pago de un periodo.
+/// `restore_pending` es solo local.
+Future<void> _createHouseholdServices(dynamic db) async {
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS $tableHouseholdServices (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      frequency TEXT NOT NULL DEFAULT 'mensual',
+      next_due_date TEXT,
+      due_day INTEGER,
+      estimated_amount REAL,
+      payment_type TEXT,
+      payment_ref TEXT,
+      reminders_enabled INTEGER NOT NULL DEFAULT 1,
+      validation_enabled INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'active',
+      automatic_payment_id TEXT,
+      deleted_at TEXT,
+      restore_pending INTEGER NOT NULL DEFAULT 0,
+      $columnSyncStatus TEXT NOT NULL DEFAULT 'synced',
+      $columnUpdatedAt TEXT,
+      created_at TEXT
+    )
+  ''');
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_household_services_user ON $tableHouseholdServices(user_id)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_expenses_service ON $tableExpenses(service_id, service_due_date)',
+  );
+}
+
+/// La próxima bajada de [tables] es completa: trae las columnas nuevas y evita
+/// subir null encima de lo que escribió otro dispositivo.
+Future<void> _forgetCursors(dynamic db, List<String> tables) async {
+  final hasCursors = (await db.rawQuery(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+    [tableSyncCursors],
+  ) as List)
+      .isNotEmpty;
+  if (!hasCursors) return;
+  await db.delete(
+    tableSyncCursors,
+    where: 'table_name IN (${List.filled(tables.length, '?').join(', ')})',
+    whereArgs: tables,
+  );
 }
 
 /// v17: cuenta de origen y ajustes en los pagos, y borrado blando de tarjetas,
@@ -315,20 +374,10 @@ Future<void> _upgradeToKeepHistory(dynamic db) async {
       [now, now],
     );
   }
-  // La próxima bajada de las tablas cambiadas es completa: trae las columnas
-  // nuevas y evita subir null encima de lo que escribió otro dispositivo.
-  final hasCursors = (await db.rawQuery(
-    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-    [tableSyncCursors],
-  ) as List)
-      .isNotEmpty;
-  if (hasCursors) {
-    await db.delete(
-      tableSyncCursors,
-      where: 'table_name IN (?, ?, ?, ?, ?)',
-      whereArgs: [tableCreditCards, tableDebts, tableReceivables, tableCardPayments, tableDebtPayments],
-    );
-  }
+  await _forgetCursors(
+    db,
+    [tableCreditCards, tableDebts, tableReceivables, tableCardPayments, tableDebtPayments],
+  );
   await _createKeepHistoryTriggers(db);
 }
 
@@ -396,6 +445,10 @@ Future<void> createAppSchema(Database db, int version) async {
       payment_type TEXT NOT NULL,
       payment_ref TEXT NOT NULL,
       description TEXT,
+      service_id TEXT,
+      service_due_date TEXT,
+      service_validated_at TEXT,
+      auto_generated INTEGER NOT NULL DEFAULT 0,
       $columnSyncStatus TEXT NOT NULL DEFAULT 'synced',
       $columnUpdatedAt TEXT,
       created_at TEXT
@@ -549,5 +602,6 @@ Future<void> createAppSchema(Database db, int version) async {
     'CREATE INDEX idx_mirrored_pay_debt ON $tableMirroredDebtPayments(mirrored_debt_id)',
   );
   await db.execute(_createSyncCursors);
+  await _createHouseholdServices(db);
   await _createKeepHistoryTriggers(db);
 }

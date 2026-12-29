@@ -1,4 +1,4 @@
-const _validFrequencies = {'mensual', 'trimestral', 'semestral', 'anual'};
+const _validFrequencies = {'mensual', 'bimestral', 'trimestral', 'semestral', 'anual'};
 
 class AutomaticPayment {
   final String id;
@@ -9,7 +9,7 @@ class AutomaticPayment {
   final String description;
   final DateTime nextRunDate;
   final int paymentDayOfMonth; // 1..31, fuente de verdad del día de pago
-  final String frequency; // 'mensual'|'trimestral'|'semestral'|'anual'
+  final String frequency; // 'mensual'|'bimestral'|'trimestral'|'semestral'|'anual'
   final String status; // 'active'|'paused'
   final String syncStatus;
   final String? updatedAt;
@@ -31,7 +31,7 @@ class AutomaticPayment {
     this.createdAt,
   }) : assert(
           _validFrequencies.contains(frequency),
-          'frequency debe ser mensual, trimestral, semestral o anual',
+          'frequency debe ser mensual, bimestral, trimestral, semestral o anual',
         );
 
   AutomaticPayment copyWith({

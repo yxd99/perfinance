@@ -2,13 +2,14 @@ import 'package:perfinance/data/models/automatic_payment.dart';
 
 const _frequencyLabels = <String, String>{
   'mensual': 'Mensual',
+  'bimestral': 'Bimestral',
   'trimestral': 'Trimestral',
   'semestral': 'Semestral',
   'anual': 'Anual',
 };
 
 /// Frecuencias guardadas, en el orden en que se ofrecen en el formulario.
-const automaticPaymentFrequencies = <String>['mensual', 'trimestral', 'semestral', 'anual'];
+const automaticPaymentFrequencies = <String>['mensual', 'bimestral', 'trimestral', 'semestral', 'anual'];
 
 /// Frecuencia guardada (`mensual`, `anual`...) como texto de interfaz.
 String frequencyLabel(String frequency) => _frequencyLabels[frequency] ?? frequency;

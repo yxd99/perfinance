@@ -85,7 +85,8 @@ void main() {
     addTearDown(() => db.close());
 
     final cursors = {for (final r in await db.query(tableSyncCursors)) r['table_name']};
-    expect(cursors, {tableExpenses, 'deleted_records'});
+    // La migración a v18 también suelta el de egresos.
+    expect(cursors, {'deleted_records'});
   });
 
   test('upgrade con padres en pending_delete los marca borrados y conserva sus pagos', () async {

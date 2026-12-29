@@ -25,8 +25,8 @@ Out of scope: income, server push, contract number, any change in Supabase.
 ## Tasks
 
 - [x] T1 S12 Failing tests and fixes for the three defects · inline · commit `fix(automatic-payments): respect pause and sync before generating` · tests written after the fix, then checked by restoring the old behaviour (pause and pause-on-edit fail without it)
+- [x] T3 S1,S2,S13 Schema 18, model, repository, sync · inline · done before T2 because the pure rules use its model · commit `feat(services): store and sync household services` · suite 919 passed, 1 skipped; analyzer 9 infos
 - [ ] T2 S2,S3,S5,S9 Pure rules: periods and dates, history summary, reminder plan · inline
-- [ ] T3 S1,S2,S13 Schema 18, model, repository, sync · inline
 - [ ] T4 S3,S4,S6,S7,S8 Payment and link rules on SQLite · inline · after T3
 - [ ] T5 S1,S2,S4,S9,S10 List, form, payment sheet, detail with chart · inline · after T4
 - [ ] T6 S6,S7,S8,S11 Link and validation flows; Más, Mes, Egresos, Auto-pagos · inline · after T5
@@ -53,3 +53,5 @@ Out of scope: income, server push, contract number, any change in Supabase.
   - The pull must not overwrite a row with a pending restore.
   - Restore only the deleted basics; live ones and their data stay untouched. Values shown follow the approved design.
   - Tests: restore offline, restart, then upload with an explicit null; a normal edit still omits `deleted_at`; delete again before uploading; pressing the button twice changes nothing the second time.
+  - Confirmed on the server (SQL test, not through PostgREST): an explicit null in `deleted_at` restores, omitting it keeps the stored date.
+  - Upload `household_services` one row per upsert, never in bulk: PostgREST takes the columns from all rows, so a row that omits `deleted_at` could be written as null and revive a deleted service. Leave a short comment at that call.
