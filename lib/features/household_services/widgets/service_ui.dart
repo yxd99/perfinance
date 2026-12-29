@@ -22,6 +22,12 @@ String Function(num) watchMoney(WidgetRef ref) {
   return (value) => '\$${formatCurrencyDisplay(value, hide)}';
 }
 
+/// Igual que [watchMoney], para avisos que se arman fuera de `build`.
+String Function(num) watchMoneyOf(ProviderContainer container) {
+  final hide = container.read(hideValuesProvider).valueOrNull ?? false;
+  return (value) => '\$${formatCurrencyDisplay(value, hide)}';
+}
+
 String _inDays(int days) => switch (days) {
       0 => 'hoy',
       1 => 'mañana',

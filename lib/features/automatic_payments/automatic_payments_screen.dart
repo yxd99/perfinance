@@ -1,3 +1,4 @@
+import 'package:perfinance/features/household_services/household_services_provider.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
@@ -32,6 +33,9 @@ class AutomaticPaymentsScreen extends ConsumerWidget {
     final display = ref.watch(expensePaymentDisplayProvider).valueOrNull;
     final hideValues = ref.watch(hideValuesProvider).value ?? false;
 
+    final services = ref.watch(householdServicesListProvider).valueOrNull ?? const [];
+    final linked = {for (final s in services) s.automaticPaymentId};
+
     return asyncList.when(
       skipLoadingOnReload: true,
       data: (list) {
@@ -59,10 +63,22 @@ class AutomaticPaymentsScreen extends ConsumerWidget {
                     amount: '\$${formatCurrencyDisplay(p.amount, hideValues)}',
                     onTap: () => _openForm(context, ref, edit: p),
                     onDelete: () => _confirmAndDelete(context, p),
+                    hasService: linked.contains(p.id),
                   ),
                 InsetAddRow(label: 'Agregar pago automático', onTap: () => _openForm(context, ref)),
               ],
             ),
+            if (list.any((p) => linked.contains(p.id)))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                child: Text(
+                  'Los que tienen un servicio del hogar cambian en los dos lados.',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: context.colors.textMuted),
+                ),
+              ),
           ],
         );
       },
@@ -111,7 +127,8 @@ class AutomaticPaymentsScreen extends ConsumerWidget {
       messenger?.showSnackBar(const SnackBar(content: Text('No pudimos eliminar el pago automático. Prueba de nuevo.')));
       return false;
     }
-    container.invalidate(automaticPaymentsListProvider);
+    // También el servicio que lo usaba vuelve a ser manual.
+    refreshServices(container.invalidate);
     container.read(syncServiceProvider).pushPendingIfOnline().catchError(
           (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'automatic_payments.push'),
         );
@@ -128,6 +145,7 @@ class _AutomaticPaymentRow extends ConsumerWidget {
     required this.amount,
     required this.onTap,
     required this.onDelete,
+    required this.hasService,
   });
 
   final AutomaticPayment payment;
@@ -135,6 +153,7 @@ class _AutomaticPaymentRow extends ConsumerWidget {
   final String amount;
   final VoidCallback onTap;
   final Future<bool> Function() onDelete;
+  final bool hasService;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -184,6 +203,11 @@ class _AutomaticPaymentRow extends ConsumerWidget {
                           style: t.bodySmall?.copyWith(color: c.textMuted, fontFeatures: kTabularFigures),
                           maxLines: 2,
                         ),
+                        if (hasService)
+                          Text(
+                            'Servicio del hogar',
+                            style: t.bodySmall?.copyWith(color: c.textMuted),
+                          ),
                       ],
                     ),
                   ),

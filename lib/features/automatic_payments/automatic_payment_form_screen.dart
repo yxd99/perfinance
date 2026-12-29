@@ -1,3 +1,10 @@
+import 'package:perfinance/data/models/household_service.dart';
+import 'package:perfinance/features/expenses/widgets/account_picker.dart';
+import 'package:perfinance/features/household_services/household_services_provider.dart';
+import 'package:perfinance/features/household_services/service_kind.dart';
+import 'package:perfinance/features/household_services/service_link_sheet.dart';
+import 'package:perfinance/features/household_services/service_status.dart';
+import 'package:perfinance/features/household_services/widgets/service_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:perfinance/core/observability/error_reporter.dart';
@@ -20,7 +27,10 @@ import 'package:uuid/uuid.dart';
 class AutomaticPaymentFormScreen extends ConsumerStatefulWidget {
   final AutomaticPayment? edit;
 
-  const AutomaticPaymentFormScreen({super.key, this.edit});
+  /// Servicio del hogar que se va a vincular: el formulario llega lleno.
+  final HouseholdService? forService;
+
+  const AutomaticPaymentFormScreen({super.key, this.edit, this.forService});
 
   @override
   ConsumerState<AutomaticPaymentFormScreen> createState() => _AutomaticPaymentFormScreenState();
@@ -101,6 +111,8 @@ class _AutomaticPaymentFormScreenState extends ConsumerState<AutomaticPaymentFor
 
   @override
   Widget build(BuildContext context) {
+    final service = widget.forService;
+    if (service != null) return _ServiceAutoForm(service: service);
     final cards = ref.watch(activeCreditCardsListProvider).valueOrNull ?? [];
     final methods = ref.watch(paymentMethodsListProvider).valueOrNull ?? [];
     return Scaffold(
@@ -353,5 +365,188 @@ class _AutomaticPaymentFormScreenState extends ConsumerState<AutomaticPaymentFor
           );
       Navigator.pop(context);
     }
+  }
+}
+
+/// "Crear y vincular": el auto-pago se guarda en la misma transacción del
+/// vínculo, así no queda uno suelto cobrando si algo falla.
+class _ServiceAutoForm extends ConsumerStatefulWidget {
+  const _ServiceAutoForm({required this.service});
+  final HouseholdService service;
+
+  @override
+  ConsumerState<_ServiceAutoForm> createState() => _ServiceAutoFormState();
+}
+
+class _ServiceAutoFormState extends ConsumerState<_ServiceAutoForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _amount = TextEditingController();
+  late String _frequency = widget.service.frequency;
+  late String? _accountId = widget.service.paymentRef;
+  late bool _isCard = widget.service.paymentType == 'credit_card';
+  DateTime? _date;
+  int? _day;
+  bool _validate = true;
+  bool _prefilled = false;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  /// Toma fecha y valor del servicio una sola vez.
+  void _prefill(ServiceStatus status, DateTime today) {
+    _prefilled = true;
+    final value = status.expectedAmount;
+    if (value != null && value > 0) _amount.text = formatCurrency(value.round());
+    var date = status.dueDate ?? widget.service.nextDueDate;
+    // Una fecha vencida se cobraría sola apenas se cree.
+    while (date != null && date.isBefore(today)) {
+      date = nextDueDateAfter(widget.service, date);
+    }
+    _date = date;
+    _day = widget.service.dueDay ?? date?.day;
+  }
+
+  Future<void> _submit() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    final date = _date;
+    final accountId = _accountId;
+    final messenger = ScaffoldMessenger.of(context);
+    if (date == null || accountId == null) {
+      messenger.showSnackBar(SnackBar(
+          content: Text(date == null ? 'Elige el próximo cobro.' : 'Elige con qué se cobra.')));
+      return;
+    }
+    setState(() => _saving = true);
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    final linked = await linkService(
+      ProviderScope.containerOf(context),
+      messenger,
+      service: widget.service,
+      auto: AutomaticPayment(
+        id: const Uuid().v4(),
+        userId: widget.service.userId,
+        paymentType: _isCard ? 'credit_card' : 'payment_method',
+        paymentRef: accountId,
+        amount: parseCurrency(_amount.text)!,
+        description: widget.service.name,
+        nextRunDate: date,
+        paymentDayOfMonth: _day ?? date.day,
+        frequency: _frequency,
+        status: 'active',
+      ),
+      isNew: true,
+      validationEnabled: _validate,
+    );
+    if (!mounted) return;
+    if (linked && route?.isCurrent == true) {
+      navigator.pop();
+    } else {
+      setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final service = widget.service;
+    final today = ref.watch(todayProvider);
+    final status = ref.watch(serviceStatusProvider(service.id)).valueOrNull;
+    if (!_prefilled && status != null) _prefill(status, today);
+    final accounts = watchAccountChoices(ref);
+    final account = accounts.where((a) => a.id == _accountId).firstOrNull;
+    final secondary = TextStyle(color: context.colors.textMuted, fontSize: 13);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Nuevo auto-pago')),
+      body: !_prefilled
+          ? const Center(child: CircularProgressIndicator())
+          : Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(service.name, style: Theme.of(context).textTheme.titleMedium),
+                  Text('Tomamos los datos del servicio', style: secondary),
+                  const SizedBox(height: 16),
+                  CurrencyTextField(
+                    controller: _amount,
+                    decoration: const InputDecoration(labelText: 'Valor que te cobran'),
+                    validator: (v) =>
+                        (parseCurrency(v ?? '') ?? 0) > 0 ? null : 'Ingresa el valor',
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Próximo cobro'),
+                    subtitle: Text(_date == null ? 'Elegir fecha' : formatWeekdayDate(_date!)),
+                    onTap: () async {
+                      final picked = await pickServiceDate(
+                        context,
+                        initial: _date ?? today,
+                        min: today,
+                        max: DateTime(today.year + 2, 12, 31),
+                      );
+                      if (mounted) {
+                        setState(() {
+                          _date = picked;
+                          _day = picked.day;
+                        });
+                      }
+                    },
+                  ),
+                  DropdownButtonFormField<String>(
+                    initialValue: _frequency,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Se cobra'),
+                    items: [
+                      for (final e in serviceFrequencyLabels.entries)
+                        DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    ],
+                    onChanged: (v) => setState(() => _frequency = v ?? _frequency),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Se cobra a'),
+                    subtitle: Text(account?.label ?? 'Elegir'),
+                    onTap: () async {
+                      final picked = await pickServiceAccount(context, ref,
+                          options: accounts, selected: account);
+                      if (picked is AccountChoice && mounted) {
+                        setState(() {
+                          _accountId = picked.id;
+                          _isCard = picked.isCard;
+                        });
+                      }
+                    },
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Preguntarme si se hizo el pago'),
+                    subtitle: const Text('Al día siguiente del cobro, 9:00 a. m.'),
+                    value: _validate,
+                    onChanged: (v) => setState(() => _validate = v),
+                  ),
+                  const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Queda en'),
+                    subtitle: Text('Egresos'),
+                  ),
+                  Text('una sola vez por período. No tienes que registrarlo también aquí.',
+                      style: secondary),
+                  const SizedBox(height: 8),
+                  Text('Perfinance anota el gasto; el cobro lo hace la empresa o tu banco.',
+                      style: secondary),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _saving ? null : _submit,
+                    child: const Text('Crear y vincular'),
+                  ),
+                ],
+              ),
+            ),
+    );
   }
 }

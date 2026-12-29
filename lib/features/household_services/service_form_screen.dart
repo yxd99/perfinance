@@ -14,6 +14,9 @@ import 'package:perfinance/features/expenses/widgets/account_picker.dart';
 import 'package:perfinance/features/household_services/household_services_provider.dart';
 import 'package:perfinance/features/household_services/service_kind.dart';
 import 'package:perfinance/features/household_services/widgets/service_ui.dart';
+import 'package:perfinance/features/household_services/service_link_sheet.dart';
+import 'package:perfinance/features/household_services/service_unlink_sheet.dart';
+import 'package:perfinance/features/household_services/widgets/linked_payment_section.dart';
 import 'package:uuid/uuid.dart';
 
 /// Crear o editar un servicio. Devuelve true si lo eliminó.
@@ -108,11 +111,11 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
     }
   }
 
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+  /// El servicio tal como está en el formulario; null si falta algo.
+  Future<HouseholdService?> _current() async {
+    if (!_formKey.currentState!.validate()) return null;
     final user = await ref.read(authStateProvider.future);
-    if (user == null) return;
-    final repo = ref.read(householdServiceRepositoryProvider);
+    if (user == null) return null;
     final edit = widget.edit;
     final base = edit ??
         HouseholdService(id: const Uuid().v4(), userId: user.id, name: '', kind: _kind);
@@ -128,18 +131,58 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
       remindersEnabled: _reminders,
       status: _paused ? 'paused' : 'active',
     );
-    await _write(
-      'services.save',
-      () => edit == null ? repo.insert(service) : repo.update(service),
-    );
+    return service;
+  }
+
+  Future<void> _store(HouseholdService service) {
+    final repo = ref.read(householdServiceRepositoryProvider);
+    return widget.edit == null ? repo.insert(service) : repo.update(service);
+  }
+
+  Future<void> _save() async {
+    final service = await _current();
+    if (service == null || !mounted) return;
+    await _write('services.save', () => _store(service));
+  }
+
+  /// Guarda primero el servicio y después abre la hoja de vinculación.
+  Future<void> _saveAndLink() async {
+    final service = await _current();
+    if (service == null || _saving || !mounted) return;
+    setState(() => _saving = true);
+    final container = ProviderScope.containerOf(context);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _store(service);
+      afterServiceWrite(container);
+    } catch (e, st) {
+      ErrorReporter.capture(e, st, operation: 'services.save');
+      messenger.showSnackBar(
+          const SnackBar(content: Text('No se pudo guardar. Intenta de nuevo.')));
+      if (mounted) setState(() => _saving = false);
+      return;
+    }
+    final below = navigator.context;
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else if (mounted) {
+      setState(() => _saving = false);
+    }
+    if (below.mounted) await startServiceLink(below, container, service);
   }
 
   Future<void> _delete() async {
     final service = widget.edit!;
-    if (!await confirmDeleteService(context, service.name) || !mounted) return;
+    final status = ref.read(serviceStatusProvider(service.id)).valueOrNull;
+    final deleteAuto = await askDeleteService(context, status, name: service.name);
+    if (deleteAuto == null || !mounted) return;
     await _write(
       'services.delete',
-      () => ref.read(servicePaymentRepositoryProvider).deleteService(service),
+      () => ref.read(servicePaymentRepositoryProvider).deleteService(
+            service,
+            deleteAutomaticPayment: deleteAuto,
+          ),
       result: true,
     );
   }
@@ -159,6 +202,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
     final linked = edit?.automaticPaymentId != null &&
         (ref.watch(automaticPaymentsListProvider).valueOrNull ?? const [])
             .any((a) => a.id == edit!.automaticPaymentId);
+    if (edit != null) ref.watch(serviceStatusProvider(edit.id));
 
     return Scaffold(
       appBar: AppBar(title: Text(edit == null ? 'Nuevo servicio' : 'Editar servicio')),
@@ -277,6 +321,22 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
                   value: _paused,
                   onChanged: (v) => setState(() => _paused = v),
                 ),
+              if (!linked) ...[
+                const SizedBox(height: 16),
+                if (edit == null)
+                  LinkHintCard(
+                    text: LinkHintCard.generic,
+                    onLink: _saving ? null : _saveAndLink,
+                  )
+                else
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Vincular con Auto-pagos'),
+                    subtitle: const Text('Si se cobra solo por un valor fijo'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _saving ? null : _saveAndLink,
+                  ),
+              ],
               const SizedBox(height: 24),
               FilledButton(
                 onPressed: _saving ? null : _save,

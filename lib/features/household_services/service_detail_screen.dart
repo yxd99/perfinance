@@ -20,6 +20,10 @@ import 'package:perfinance/features/household_services/service_status.dart';
 import 'package:perfinance/features/household_services/widgets/service_history_chart.dart';
 import 'package:perfinance/features/household_services/widgets/service_ui.dart';
 import 'package:perfinance/features/more/more_screen.dart' show InsetGroup;
+import 'service_link_sheet.dart';
+import 'service_unlink_sheet.dart';
+import 'service_validation_sheet.dart';
+import 'widgets/linked_payment_section.dart';
 
 /// Pagos que se muestran antes de «Ver los N pagos».
 const _shownPayments = 3;
@@ -38,12 +42,16 @@ class ServiceDetailScreen extends ConsumerWidget {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, ServiceStatus status) async {
-    if (!await confirmDeleteService(context, status.service.name) || !context.mounted) return;
+    final deleteAuto = await askDeleteService(context, status, name: status.service.name);
+    if (deleteAuto == null || !context.mounted) return;
     final container = ProviderScope.containerOf(context);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref.read(servicePaymentRepositoryProvider).deleteService(status.service);
+      await ref.read(servicePaymentRepositoryProvider).deleteService(
+            status.service,
+            deleteAutomaticPayment: deleteAuto,
+          );
       navigator.pop();
       afterServiceWrite(container);
     } catch (e, st) {
@@ -107,6 +115,22 @@ class _BodyState extends ConsumerState<_Body> {
   int? _selected;
   bool _showAll = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // Una sola vez por apertura; «Validar el cobro» la vuelve a abrir.
+    if (widget.status.stage == ServiceStage.toValidate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _validate();
+      });
+    }
+  }
+
+  void _validate() {
+    final charge = widget.status.toValidate;
+    if (charge != null) showServiceValidationSheet(context, widget.status, charge);
+  }
+
   Widget _headerCard(String Function(num) money) {
     final c = context.colors;
     final t = Theme.of(context).textTheme;
@@ -115,6 +139,7 @@ class _BodyState extends ConsumerState<_Body> {
     String title;
     String? detail;
     Widget? button;
+    String? footnote;
 
     switch (s.stage) {
       case ServiceStage.overdue:
@@ -126,6 +151,13 @@ class _BodyState extends ConsumerState<_Body> {
           onPressed: () => showServicePaymentSheet(context, s),
           child: const Text('Registrar pago'),
         );
+        final next = s.autoPayment?.nextRunDate;
+        if (s.isLinked && next != null) {
+          title = '${capitalizeFirst(monthName(s.dueDate!))} está sin pagar';
+          detail = 'No se hizo el cobro del ${formatDayOfMonth(s.dueDate!)}';
+          footnote =
+              'El próximo cobro automático sigue siendo el ${formatDayOfMonth(next)}.';
+        }
       case ServiceStage.autoCharge:
         title = dueLabel(s);
         detail = '${formatWeekdayDate(s.dueDate!)}'
@@ -141,7 +173,14 @@ class _BodyState extends ConsumerState<_Body> {
       case ServiceStage.toValidate:
         final charge = s.toValidate!;
         title = 'Valida si se hizo el pago';
-        detail = 'Se registraron ${money(charge.amount)} ${pastDayLabel(charge.date, s.today)}';
+        final date = charge.date.toLocal();
+        final when = switch (daysBetween(date, s.today)) {
+          0 => 'hoy, ${formatDayOfMonth(date)}',
+          1 => 'ayer, ${formatDayOfMonth(date)}',
+          _ => 'el ${formatDayOfMonth(date)}',
+        };
+        detail = 'Se registró $when · ${money(charge.amount)}';
+        button = FilledButton(onPressed: _validate, child: const Text('Validar el cobro'));
       case ServiceStage.paused:
         title = 'En pausa';
         detail = 'No avisa ni cuenta por pagar';
@@ -180,6 +219,10 @@ class _BodyState extends ConsumerState<_Body> {
                 ],
               ),
               if (button != null) ...[const SizedBox(height: 12), button],
+              if (footnote != null) ...[
+                const SizedBox(height: 8),
+                Text(footnote, style: t.bodySmall?.copyWith(color: c.textMuted)),
+              ],
             ],
           ),
         ),
@@ -306,7 +349,7 @@ class _BodyState extends ConsumerState<_Body> {
         ? accounts?.cardAliases[p.paymentRef]
         : accounts?.methodNames[p.paymentRef];
     final line = p.isUnconfirmedServiceCharge
-        ? 'Por validar'
+        ? 'Por validar${account == null ? '' : ' · $account'}'
         : '${widget.status.isLinked ? 'Cobrado' : 'Pagado'} el ${formatShortDay(p.date)}'
             '${account == null ? '' : ' · $account'}';
     final amount = Text(money(p.amount), style: t.titleSmall);
@@ -345,6 +388,16 @@ class _BodyState extends ConsumerState<_Body> {
         ],
       ),
     );
+  }
+
+  /// Con los tres últimos pagos iguales, lo dice con el valor.
+  String _linkHint(String Function(num) money) {
+    final last = widget.status.payments.take(3).toList();
+    if (last.length < 3 || last.any((p) => p.amount != last.first.amount)) {
+      return LinkHintCard.generic;
+    }
+    return 'Tus últimos 3 pagos fueron de ${money(last.first.amount)}. Si se cobra solo, '
+        'vincúlalo con un auto-pago y se registra solo.';
   }
 
   @override
@@ -400,6 +453,17 @@ class _BodyState extends ConsumerState<_Body> {
             ),
           ),
         ],
+        if (s.isLinked && s.autoPayment != null)
+          LinkedPaymentSection(status: s)
+        else ...[
+          LinkHintCard(
+            text: _linkHint(money),
+            onLink: () => startServiceLink(
+              context,
+              ProviderScope.containerOf(context),
+              service,
+            ),
+          ),
         const _Title('DATOS'),
         InsetGroup(
           children: [
@@ -408,6 +472,7 @@ class _BodyState extends ConsumerState<_Body> {
             data('Recordatorio', service.remindersEnabled ? '3 días antes y ese día' : 'Apagado'),
           ],
         ),
+        ],
       ],
     );
   }

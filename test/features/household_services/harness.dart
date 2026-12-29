@@ -1,3 +1,6 @@
+import 'package:perfinance/data/models/automatic_payment.dart';
+import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
+import 'package:perfinance/services/connectivity_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,9 +29,19 @@ class _FakeUser extends Fake implements User {
   String get id => 'u1';
 }
 
-class _FakeSync extends Fake implements SyncService {
+class FakeSync extends Fake implements SyncService {
+  /// La sincronización completa falla, como sin señal.
+  bool failSync = false;
+  int fullSyncs = 0;
+
   @override
   Future<void> pushPendingIfOnline() async {}
+
+  @override
+  Future<void> syncNow({bool silent = false}) async {
+    fullSyncs++;
+    if (failSync) throw Exception('sin red');
+  }
 }
 
 class Harness {
@@ -39,6 +52,13 @@ class Harness {
   final Database db;
   final HouseholdServiceRepository services;
   final ExpenseRepository expenses;
+  final FakeSync sync = FakeSync();
+  bool online = true;
+
+  Future<void> addAuto(AutomaticPayment a) =>
+      AutomaticPaymentRepository(null, dbOverride: db).insert(a);
+
+  Future<List<Map<String, Object?>>> rows(String table) => db.query(table);
 
   static Future<Harness> create({bool hideValues = false}) async {
     SharedPreferences.setMockInitialValues({'hide_values': hideValues});
@@ -77,7 +97,8 @@ class Harness {
       overrides: [
         databaseProvider.overrideWith((ref) async => db),
         authStateProvider.overrideWith((ref) => Stream.value(_FakeUser())),
-        syncServiceProvider.overrideWithValue(_FakeSync()),
+        syncServiceProvider.overrideWithValue(sync),
+        isOnlineProvider.overrideWith((ref) => online),
         todayProvider.overrideWith((ref) => testToday),
         creditCardsListProvider.overrideWith(
           (ref) async => [
