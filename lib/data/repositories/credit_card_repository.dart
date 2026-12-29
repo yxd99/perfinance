@@ -21,8 +21,8 @@ class CreditCardRepository {
   Future<List<CreditCard>> getAll(String userId, {bool includeInactive = false}) async {
     final db = await _db;
     final where = includeInactive
-        ? 'user_id = ? AND sync_status != ?'
-        : 'user_id = ? AND sync_status != ? AND is_active = 1';
+        ? 'user_id = ? AND sync_status != ? AND deleted_at IS NULL'
+        : 'user_id = ? AND sync_status != ? AND deleted_at IS NULL AND is_active = 1';
     final rows = await db.query(
       tableCreditCards,
       where: where,
@@ -41,9 +41,21 @@ class CreditCardRepository {
     return rows.map((r) => _rowToCard(r)).toList();
   }
 
+  /// Nombre por id, incluidos los borrados: su historial sigue visible.
+  Future<Map<String, String>> getNames(String userId) async {
+    final db = await _db;
+    final rows = await db.query(
+      tableCreditCards,
+      columns: ['id', 'alias'],
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    return {for (final r in rows) r['id'] as String: r['alias'] as String};
+  }
+
   Future<CreditCard?> getById(String id) async {
     final db = await _db;
-    final rows = await db.query(tableCreditCards, where: 'id = ?', whereArgs: [id]);
+    final rows = await db.query(tableCreditCards, where: 'id = ? AND deleted_at IS NULL', whereArgs: [id]);
     if (rows.isEmpty) return null;
     return _rowToCard(rows.first);
   }
@@ -101,21 +113,12 @@ class CreditCardRepository {
     );
   }
 
-  Future<void> delete(String id) async {
-    final db = await _db;
-    final row = await db.query(tableCreditCards, where: 'id = ?', whereArgs: [id]);
-    if (row.isEmpty) return;
-    if (row.first[columnSyncStatus] == 'pending_insert') {
-      await db.delete(tableCreditCards, where: 'id = ?', whereArgs: [id]);
-    } else {
-      await db.update(
-        tableCreditCards,
-        {columnSyncStatus: 'pending_delete', columnUpdatedAt: DateTime.now().toIso8601String()},
-        where: 'id = ?',
-        whereArgs: [id],
+  /// Borrado blando, tenga pagos o no: otro dispositivo puede tener pagos que
+  /// este no ha visto. Uno nunca subido sigue `pending_insert`.
+  Future<void> delete(String id) => _softDelete(
+        id,
+        "CASE $columnSyncStatus WHEN 'pending_insert' THEN 'pending_insert' ELSE 'pending_update' END",
       );
-    }
-  }
 
   Future<void> markSynced(String id) async {
     final db = await _db;
@@ -127,12 +130,28 @@ class CreditCardRepository {
     );
   }
 
-  /// Borra el registro local y datos asociados (usar tras sincronizar un pending_delete).
-  Future<void> deleteLocal(String id) async {
+  /// Aplica un borrado que la nube ya no tiene (lápidas antiguas). Si quedan
+  /// hijas sin subir, el padre vuelve a subir (ya borrado) para que puedan entrar.
+  Future<void> deleteLocal(String id) {
+    const unsent = "IN ('pending_insert', 'pending_update')";
+    return _softDelete(
+      id,
+      'CASE WHEN EXISTS (SELECT 1 FROM $tableCardPayments '
+      'WHERE card_id = $tableCreditCards.id AND $columnSyncStatus $unsent) '
+      'OR EXISTS (SELECT 1 FROM $tableMinPaymentConfigs '
+      'WHERE card_id = $tableCreditCards.id AND $columnSyncStatus $unsent) '
+      "THEN 'pending_insert' ELSE 'synced' END",
+    );
+  }
+
+  Future<void> _softDelete(String id, String syncStatusSql) async {
     final db = await _db;
-    await db.delete(tableCardPayments, where: 'card_id = ?', whereArgs: [id]);
-    await db.delete(tableMinPaymentConfigs, where: 'card_id = ?', whereArgs: [id]);
-    await db.delete(tableCreditCards, where: 'id = ?', whereArgs: [id]);
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.rawUpdate(
+      'UPDATE $tableCreditCards SET deleted_at = COALESCE(deleted_at, ?), is_active = 0, '
+      '$columnSyncStatus = $syncStatusSql, $columnUpdatedAt = ? WHERE id = ?',
+      [now, now, id],
+    );
   }
 
   Future<void> upsertFromRemote(CreditCard card) async {
@@ -153,6 +172,7 @@ class CreditCardRepository {
         'management_fee': card.managementFee,
         'is_active': card.isActive ? 1 : 0,
         'color_slot': card.colorSlot,
+        'deleted_at': card.deletedAt,
         columnSyncStatus: 'synced',
         columnUpdatedAt: card.updatedAt ?? now,
         'created_at': card.createdAt ?? now,
@@ -169,6 +189,7 @@ class CreditCardRepository {
       managementFee: (r['management_fee'] as num).toDouble(),
       isActive: (r['is_active'] as int? ?? 1) == 1,
       colorSlot: r['color_slot'] as int?,
+      deletedAt: r['deleted_at'] as String?,
       syncStatus: r[columnSyncStatus] as String? ?? 'synced',
       updatedAt: r[columnUpdatedAt] as String?,
       createdAt: r['created_at'] as String?,

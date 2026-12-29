@@ -1,10 +1,6 @@
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:perfinance/core/widgets/row_actions_button.dart';
 import 'package:perfinance/features/accounts/account_hue_provider.dart';
 import 'package:perfinance/core/config/supabase_config.dart';
 import 'package:perfinance/core/observability/error_reporter.dart';
@@ -24,8 +20,13 @@ import 'package:perfinance/features/expenses/expense_export_window.dart';
 import 'package:perfinance/features/expenses/expense_form_screen.dart';
 import 'package:perfinance/features/expenses/expense_list_formatting.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
+import 'package:perfinance/features/expenses/movement.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/features/expenses/quick_add_expense.dart';
 import 'package:perfinance/features/expenses/widgets/account_note_chip.dart';
+import 'package:perfinance/features/expenses/widgets/movement_rows.dart';
+import 'package:perfinance/features/expenses/widgets/spent_paid_breakdown.dart';
+import 'package:perfinance/features/payments/payment_history_row.dart';
 import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:perfinance/services/sync_service.dart';
 
@@ -61,11 +62,14 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final asyncList = ref.watch(filteredExpensesListProvider);
-    final display = ref.watch(expensePaymentDisplayProvider).valueOrNull ??
-        const ExpensePaymentDisplay(cardAliases: {}, methodNames: {});
+    final asyncList = ref.watch(egresosListProvider);
+    final methodNames = ref.watch(expensePaymentDisplayProvider).valueOrNull?.methodNames;
     final hideValues = ref.watch(hideValuesProvider).value ?? false;
-    final visible = asyncList.valueOrNull?.where((e) => !_removed.contains(e.id)).toList();
+    final visible = asyncList.hasError
+        ? null
+        : asyncList.valueOrNull?.movements
+            .where((m) => m.kind != MovementKind.expense || !_removed.contains(m.id))
+            .toList();
 
     return CustomScrollView(
       slivers: [
@@ -81,11 +85,17 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             ),
           ],
         ),
-        SliverToBoxAdapter(child: _TotalLine(expenses: visible, hideValues: hideValues)),
+        SliverToBoxAdapter(
+          child: _TotalLine(
+            movements: visible,
+            hideValues: hideValues,
+            onExplain: (list) => _explainTotals(context, list, hideValues),
+          ),
+        ),
         SliverToBoxAdapter(child: _buildFilterBar(context)),
         ...asyncList.when(
           skipLoadingOnReload: true,
-          data: (_) => _buildList(context, visible ?? const [], display, hideValues),
+          data: (data) => _buildList(context, visible ?? const [], data.expenses, methodNames, hideValues),
           loading: () => const [
             SliverFillRemaining(
               hasScrollBody: false,
@@ -97,6 +107,13 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
               hasScrollBody: false,
               child: AppErrorState(
                 message: UserFriendlyErrors.fromAsyncError(e, UserFriendlyErrors.expensesLoadFailed),
+                onRetry: () {
+                  ref.invalidate(expensesListProvider);
+                  ref.invalidate(paymentsProvider);
+                  ref.invalidate(expensePaymentDisplayProvider);
+                  ref.invalidate(creditCardsListProvider);
+                  ref.invalidate(paymentMethodsListProvider);
+                },
               ),
             ),
           ],
@@ -107,13 +124,17 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
 
   List<Widget> _buildList(
     BuildContext context,
-    List<Expense> list,
-    ExpensePaymentDisplay display,
+    List<Movement> list,
+    Map<String, Expense> expenses,
+    Map<String, String>? methodNames,
     bool hideValues,
   ) {
     if (list.isEmpty) {
+      final payments = ref.watch(paymentsProvider).valueOrNull;
+      final hasPayments = payments != null &&
+          (payments.debtPayments.isNotEmpty || payments.cardPayments.any((p) => !p.isAdjustment));
       final copy = expenseEmptyCopy(
-        hasAnyExpenses: ref.watch(expensesListProvider).valueOrNull?.isNotEmpty ?? true,
+        hasAnyExpenses: hasPayments || (ref.watch(expensesListProvider).valueOrNull?.isNotEmpty ?? true),
         filter: ref.watch(selectedExpenseDateFilterProvider).type,
         hasPaymentFilter: ref.watch(selectedExpensePaymentIdsFilterProvider).isNotEmpty,
       );
@@ -128,9 +149,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     final now = DateTime.now();
     // Encabezados de día y filas en una sola lista plana para un único builder.
     final items = <Object>[];
-    for (final g in groupExpensesByDay(list)) {
+    for (final g in groupMovementsByDay(list)) {
       items.add(g);
-      items.addAll(g.expenses);
+      items.addAll(g.movements);
     }
     return [
       SliverPadding(
@@ -139,17 +160,27 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           itemCount: items.length,
           itemBuilder: (context, i) {
             final item = items[i];
-            if (item is ExpenseDayGroup) {
-              return _DayHeader(
+            if (item is MovementDayGroup) {
+              return MovementDayHeader(
                 label: expenseDayLabel(item.day, now: now),
-                total: formatCurrencyDisplay(item.total, hideValues),
+                totals: item.totals,
+                hideValues: hideValues,
               );
             }
-            final e = item as Expense;
-            return _ExpenseRow(
+            final m = item as Movement;
+            if (m.kind != MovementKind.expense) {
+              return PaymentMovementRow(
+                key: ValueKey('payment-${m.id}'),
+                movement: m,
+                methodNames: methodNames,
+                hideValues: hideValues,
+              );
+            }
+            final e = expenses[m.id];
+            if (e == null) return const SizedBox.shrink();
+            return ExpenseMovementRow(
               key: ValueKey(e.id),
-              expense: e,
-              accountAlias: display.aliasFor(e),
+              movement: m,
               hideValues: hideValues,
               onTap: () => _openForm(context, edit: e),
               confirmDelete: () => _confirmDelete(context),
@@ -159,6 +190,40 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         ),
       ),
     ];
+  }
+
+  void _explainTotals(BuildContext context, List<Movement> movements, bool hideValues) {
+    final isCurrentMonth =
+        ref.read(selectedExpenseDateFilterProvider).type == ExpenseDateFilterType.currentMonth;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SpentPaidBreakdown.of(
+              movements,
+              hideValues: hideValues,
+              noPaymentsNote:
+                  isCurrentMonth ? 'No has registrado pagos este mes' : 'No hay pagos en este período',
+              titleStyle: Theme.of(ctx).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Ejemplo: compraste los audífonos con Visa (\$250.000, cuenta en Gastado) y luego pagaste la tarjeta '
+              'desde Débito (\$250.000, cuenta en Pagado). No son dos gastos.',
+              style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: ctx.colors.textMuted),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Entendido')),
+          ],
+        ),
+      ),
+    );
   }
 
   void _runEmptyAction(ExpenseEmptyAction action) {
@@ -222,7 +287,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             },
           ),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
             children: [
               _SecondaryChip(
                 icon: CupertinoIcons.calendar,
@@ -233,7 +298,11 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
               if (cards.isNotEmpty || methods.isNotEmpty)
                 _SecondaryChip(
                   icon: CupertinoIcons.creditcard,
-                  label: n == 0 ? 'Tarjetas y cuentas' : 'Cuentas ($n)',
+                  label: switch (n) {
+                    0 => 'Tarjetas y cuentas',
+                    1 => _filterName(paymentFilter.single, cards, methods),
+                    _ => 'Cuentas ($n)',
+                  },
                   active: n > 0,
                   onPressed: () => _openPaymentFilterSheet(context, cards, methods),
                 ),
@@ -242,6 +311,13 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         ],
       ),
     );
+  }
+
+  String _filterName(String id, List<CreditCard> cards, List<PaymentMethod> methods) {
+    if (id == kNoAccountFilterId) return 'Sin cuenta';
+    return cards.where((c) => c.id == id).firstOrNull?.alias ??
+        methods.where((m) => m.id == id).firstOrNull?.name ??
+        'Cuentas (1)';
   }
 
   /// Hoja de acciones de iOS con los rangos que no están en el segmentado.
@@ -299,7 +375,8 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Sin selección ves todos los egresos del período. Si marcas opciones, solo vas a ver los cargados a esas tarjetas o cuentas.',
+                'Sin selección ves todo. Una cuenta muestra lo que salió de ella. '
+                'Una tarjeta muestra sus compras y los pagos que le hiciste.',
                 style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: c.textMuted),
               ),
               const SizedBox(height: 8),
@@ -328,7 +405,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                               secondary: AccountNoteChip(color: ref.accountHue(context, card.id)),
                             ),
                         ],
-                        if (methods.isNotEmpty) ...[
+                        ...[
                           _SheetSectionTitle('Cuentas de ahorro', top: 12),
                           for (final m in methods)
                             CheckboxListTile(
@@ -338,6 +415,13 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                               title: Text(m.name),
                               secondary: AccountNoteChip(color: ref.accountHue(context, m.id)),
                             ),
+                          CheckboxListTile(
+                            value: selected.contains(kNoAccountFilterId),
+                            onChanged: (v) => toggle(kNoAccountFilterId, v),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text('Sin cuenta'),
+                            secondary: const NoAccountChip(),
+                          ),
                         ],
                       ],
                     ),
@@ -499,36 +583,56 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   }
 }
 
-/// «Total: $1.284.300» del filtro activo, discreto bajo el título.
+/// Gastado y Pagado del filtro activo, con el porqué cuando son distintos.
 class _TotalLine extends StatelessWidget {
-  const _TotalLine({required this.expenses, required this.hideValues});
+  const _TotalLine({required this.movements, required this.hideValues, required this.onExplain});
 
-  final List<Expense>? expenses;
+  final List<Movement>? movements;
   final bool hideValues;
+  final void Function(List<Movement> movements) onExplain;
 
   @override
   Widget build(BuildContext context) {
-    final list = expenses;
+    final list = movements;
     if (list == null || list.isEmpty) return const SizedBox(height: 4);
     final c = context.colors;
-    final total = list.fold<double>(0, (s, e) => s + e.amount);
-    final style = Theme.of(context).textTheme.bodyMedium;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Text.rich(
-        TextSpan(
+    final t = Theme.of(context).textTheme;
+    final totals = movementTotals(list);
+    final spent = '\$${formatCurrencyDisplay(totals.spent, hideValues)}';
+    final paid = '\$${formatCurrencyDisplay(totals.paid, hideValues)}';
+
+    Widget figure(String label, String value) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            TextSpan(text: 'Total: ', style: style?.copyWith(color: c.textMuted)),
-            TextSpan(
-              text: '\$${formatCurrencyDisplay(total, hideValues)}',
-              style: style?.copyWith(
-                color: c.ink,
-                fontWeight: FontWeight.w600,
-                fontFeatures: kTabularFigures,
-              ),
+            Text(label, style: t.bodySmall?.copyWith(color: c.textMuted)),
+            Text(
+              value,
+              style: t.titleLarge?.copyWith(color: c.ink, fontWeight: FontWeight.w700, fontFeatures: kTabularFigures),
             ),
           ],
-        ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              container: true,
+              label: hideValues ? 'Gastado y Pagado ocultos.' : 'Gastado $spent. Pagado $paid.',
+              excludeSemantics: true,
+              child: Wrap(spacing: 24, runSpacing: 4, children: [figure('Gastado', spent), figure('Pagado', paid)]),
+            ),
+          ),
+          if (totals.spent != totals.paid)
+            IconButton(
+              tooltip: 'Por qué Gastado y Pagado son distintos',
+              icon: const Icon(CupertinoIcons.info_circle),
+              color: c.accent,
+              onPressed: () => onExplain(list),
+            ),
+        ],
       ),
     );
   }
@@ -561,186 +665,6 @@ class _SecondaryChip extends StatelessWidget {
         backgroundColor: active ? c.accentSoft : Colors.transparent,
         side: BorderSide(color: active ? c.accent : c.divider),
         onPressed: onPressed,
-      ),
-    );
-  }
-}
-
-class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.label, required this.total});
-
-  final String label;
-  final String total;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
-      child: Semantics(
-        header: true,
-        child: Row(
-          children: [
-            Expanded(child: Text(label, style: t.titleSmall?.copyWith(color: c.ink))),
-            Text(
-              '\$$total',
-              style: t.bodySmall?.copyWith(color: c.textMuted, fontFeatures: kTabularFigures),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ExpenseRow extends ConsumerWidget {
-  const _ExpenseRow({
-    super.key,
-    required this.expense,
-    required this.accountAlias,
-    required this.hideValues,
-    required this.onTap,
-    required this.confirmDelete,
-    required this.onDeleted,
-  });
-
-  final Expense expense;
-  final String accountAlias;
-  final bool hideValues;
-  final VoidCallback onTap;
-  final Future<bool> Function() confirmDelete;
-  final VoidCallback onDeleted;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
-    final t = Theme.of(context).textTheme;
-    final text = expenseRowText(expense.description, accountAlias);
-    final amount = '\$${formatCurrencyDisplay(expense.amount, hideValues)}';
-    // Con texto grande el monto baja a su propia línea para que el marcador y la
-    // cuenta se alcancen a leer.
-    final largeText = MediaQuery.textScalerOf(context).scale(100) > 115;
-    final amountText = Text(
-      amount,
-      style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: kTabularFigures),
-    );
-
-    return Semantics(
-      container: true,
-      customSemanticsActions: {
-        const CustomSemanticsAction(label: 'Eliminar egreso'): () async {
-          if (await confirmDelete()) onDeleted();
-        },
-      },
-      child: Dismissible(
-        key: ValueKey('dismiss-${expense.id}'),
-        direction: DismissDirection.endToStart,
-        confirmDismiss: (_) => confirmDelete(),
-        onDismissed: (_) => onDeleted(),
-        background: Container(
-          color: c.danger,
-          alignment: Alignment.centerRight,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Icon(CupertinoIcons.trash, color: c.onDanger, semanticLabel: 'Eliminar'),
-        ),
-        child: Material(
-          color: c.canvas,
-          child: InkWell(
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: Row(
-                  children: [
-                    AccountNoteChip(color: ref.accountHue(context, expense.paymentRef)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            text.title,
-                            style: t.bodyLarge,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
-                          LayoutBuilder(
-                            builder: (context, constraints) => Row(
-                              children: [
-                                if (text.keyAlias case final alias?) ...[
-                                  // El marcador cede antes que la cuenta.
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: clampDouble(constraints.maxWidth - 6 - 64, 0, 150),
-                                    ),
-                                    child: _KeyMarker(alias),
-                                  ),
-                                  const SizedBox(width: 6),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    accountAlias,
-                                    style: t.bodySmall?.copyWith(color: c.textMuted),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (largeText) FittedBox(fit: BoxFit.scaleDown, child: amountText),
-                        ],
-                      ),
-                    ),
-                    if (!largeText) ...[const SizedBox(width: 12), amountText],
-                    RowActionsButton(
-                      title: text.title,
-                      actions: [
-                        RowAction(label: 'Editar', icon: CupertinoIcons.pencil, onSelected: onTap),
-                        RowAction(
-                          label: 'Eliminar',
-                          icon: CupertinoIcons.trash,
-                          destructive: true,
-                          onSelected: () async {
-                            if (await confirmDelete()) onDeleted();
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KeyMarker extends StatelessWidget {
-  const _KeyMarker(this.alias);
-
-  final String alias;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: c.divider),
-      ),
-      child: Text(
-        alias,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c.textMuted),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
       ),
     );
   }

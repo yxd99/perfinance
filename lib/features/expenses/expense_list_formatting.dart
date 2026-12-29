@@ -1,4 +1,3 @@
-import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/features/expenses/expense_date_filter.dart';
 
 const List<String> _months = [
@@ -32,27 +31,6 @@ ExpenseRowText expenseRowText(String? description, String accountAlias) {
 /// El servidor guarda los alias en mayúscula; `Wallet` es el prefijo histórico.
 bool _isKeyAlias(String alias) =>
     alias.trim().isNotEmpty && alias.runes.length <= 24 && (alias == 'Wallet' || alias == alias.toUpperCase());
-
-/// Egresos de un mismo día (hora local).
-class ExpenseDayGroup {
-  ExpenseDayGroup(this.day, this.expenses);
-  final DateTime day;
-  final List<Expense> expenses;
-
-  double get total => expenses.fold<double>(0, (s, e) => s + e.amount);
-}
-
-/// Agrupa por día local, días más recientes primero; dentro del día se
-/// conserva el orden recibido.
-List<ExpenseDayGroup> groupExpensesByDay(List<Expense> expenses) {
-  final byDay = <DateTime, List<Expense>>{};
-  for (final e in expenses) {
-    final d = e.date.toLocal();
-    byDay.putIfAbsent(DateTime(d.year, d.month, d.day), () => []).add(e);
-  }
-  final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
-  return [for (final d in days) ExpenseDayGroup(d, byDay[d]!)];
-}
 
 /// «15 nov», o «15 nov 2025» si no es del año de [now].
 String expenseShortDate(DateTime day, {required DateTime now}) {

@@ -10,12 +10,12 @@ import 'package:perfinance/core/widgets/app_error_state.dart';
 import 'package:perfinance/core/widgets/currency_input.dart';
 import 'package:perfinance/core/widgets/paid_stamp.dart';
 import 'package:perfinance/data/models/debt.dart';
-import 'package:perfinance/data/repositories/debt_repository.dart';
 import 'package:perfinance/data/repositories/mirrored_debt_repository.dart';
 import 'package:perfinance/features/debts/debt_detail_screen.dart';
 import 'package:perfinance/features/debts/debt_form_screen.dart';
 import 'package:perfinance/features/debts/debt_list_copy.dart';
 import 'package:perfinance/features/debts/debts_provider.dart';
+import 'package:perfinance/features/payments/payment_sheet.dart';
 
 const _filterLabels = {
   DebtListFilter.active: 'Activas',
@@ -179,12 +179,9 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
     }
 
     final canPay = item.debt.status == DebtStatus.active;
-    Future<bool> pay() async {
-      final ok = await _confirmPayDialog(context, item.debt.name);
-      if (ok != true) return false;
-      await ref.read(debtRepositoryProvider).payDebt(item.debt.id);
-      _refresh();
-      return true;
+    Future<void> pay() async {
+      await payOffDebt(context, debtId: item.debt.id, debtName: item.debt.name);
+      if (mounted) _refresh();
     }
 
     return Semantics(
@@ -228,20 +225,6 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
             RowAction(label: 'Ver detalle', icon: CupertinoIcons.info_circle, onSelected: openDetail),
           ],
         ),
-      ),
-    );
-  }
-
-  Future<bool?> _confirmPayDialog(BuildContext context, String name) {
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Marcar como pagada'),
-        content: Text('¿Marcar «$name» como pagada?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Pagar')),
-        ],
       ),
     );
   }

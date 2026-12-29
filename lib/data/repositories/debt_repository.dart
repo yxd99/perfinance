@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perfinance/data/database/app_database.dart';
 import 'package:perfinance/data/database/database_provider.dart';
 import 'package:perfinance/data/models/debt.dart';
+import 'package:perfinance/data/models/debt_payment.dart';
 import 'package:sqflite/sqflite.dart';
 
 final debtRepositoryProvider = Provider<DebtRepository>((ref) {
@@ -22,16 +23,28 @@ class DebtRepository {
     final db = await _db;
     final rows = await db.query(
       tableDebts,
-      where: 'user_id = ? AND sync_status != ?',
+      where: 'user_id = ? AND sync_status != ? AND deleted_at IS NULL',
       whereArgs: [userId, 'pending_delete'],
       orderBy: 'due_date ASC',
     );
     return rows.map(_rowToDebt).toList();
   }
 
+  /// Nombre por id, incluidos los borrados: su historial sigue visible.
+  Future<Map<String, String>> getNames(String userId) async {
+    final db = await _db;
+    final rows = await db.query(
+      tableDebts,
+      columns: ['id', 'name'],
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    return {for (final r in rows) r['id'] as String: r['name'] as String};
+  }
+
   Future<Debt?> getById(String id) async {
     final db = await _db;
-    final rows = await db.query(tableDebts, where: 'id = ?', whereArgs: [id]);
+    final rows = await db.query(tableDebts, where: 'id = ? AND deleted_at IS NULL', whereArgs: [id]);
     if (rows.isEmpty) return null;
     return _rowToDebt(rows.first);
   }
@@ -84,22 +97,12 @@ class DebtRepository {
     );
   }
 
-  Future<void> delete(String id) async {
-    final db = await _db;
-    final row = await db.query(tableDebts, where: 'id = ?', whereArgs: [id]);
-    if (row.isEmpty) return;
-    if (row.first[columnSyncStatus] == 'pending_insert') {
-      await db.delete(tableDebts, where: 'id = ?', whereArgs: [id]);
-      await db.delete(tableDebtPayments, where: 'debt_id = ?', whereArgs: [id]);
-    } else {
-      await db.update(
-        tableDebts,
-        {columnSyncStatus: 'pending_delete', columnUpdatedAt: DateTime.now().toIso8601String()},
-        where: 'id = ?',
-        whereArgs: [id],
+  /// Borrado blando, tenga pagos o no: otro dispositivo puede tener pagos que
+  /// este no ha visto. Uno nunca subido sigue `pending_insert`.
+  Future<void> delete(String id) => _softDelete(
+        id,
+        "CASE $columnSyncStatus WHEN 'pending_insert' THEN 'pending_insert' ELSE 'pending_update' END",
       );
-    }
-  }
 
   Future<void> markSynced(String id) async {
     final db = await _db;
@@ -111,10 +114,26 @@ class DebtRepository {
     );
   }
 
-  Future<void> deleteLocal(String id) async {
+  /// Aplica un borrado que la nube ya no tiene (lápidas antiguas). Si quedan
+  /// hijas sin subir, el padre vuelve a subir (ya borrado) para que puedan entrar.
+  Future<void> deleteLocal(String id) {
+    const unsent = "IN ('pending_insert', 'pending_update')";
+    return _softDelete(
+      id,
+      'CASE WHEN EXISTS (SELECT 1 FROM $tableDebtPayments '
+      'WHERE debt_id = $tableDebts.id AND $columnSyncStatus $unsent) '
+      "THEN 'pending_insert' ELSE 'synced' END",
+    );
+  }
+
+  Future<void> _softDelete(String id, String syncStatusSql) async {
     final db = await _db;
-    await db.delete(tableDebtPayments, where: 'debt_id = ?', whereArgs: [id]);
-    await db.delete(tableDebts, where: 'id = ?', whereArgs: [id]);
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.rawUpdate(
+      'UPDATE $tableDebts SET deleted_at = COALESCE(deleted_at, ?), status = \'hidden\', '
+      '$columnSyncStatus = $syncStatusSql, $columnUpdatedAt = ? WHERE id = ?',
+      [now, now, id],
+    );
   }
 
   Future<void> upsertFromRemote(Debt d) async {
@@ -135,11 +154,68 @@ class DebtRepository {
         'number_of_installments': d.numberOfInstallments,
         'due_date': d.dueDate.toIso8601String(),
         'status': d.status.wire,
+        'deleted_at': d.deletedAt,
         columnSyncStatus: 'synced',
         columnUpdatedAt: d.updatedAt ?? now,
         'created_at': d.createdAt ?? now,
       },
       );
+  }
+
+  /// Registra lo que falta (si falta algo) y marca la deuda pagada, todo o nada.
+  /// Devuelve el pago creado; en una deuda ya pagada no hace nada.
+  Future<DebtPayment?> payRemaining(
+    String debtId, {
+    required String paymentId,
+    String? paymentMethodId,
+  }) async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final rows = await txn.query(tableDebts, where: 'id = ? AND deleted_at IS NULL', whereArgs: [debtId]);
+      if (rows.isEmpty) throw StateError('Debt not found');
+      final debt = _rowToDebt(rows.first);
+      if (debt.status == DebtStatus.paid) return null;
+
+      final paid = await txn.rawQuery(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM $tableDebtPayments '
+        'WHERE debt_id = ? AND $columnSyncStatus != ?',
+        [debtId, 'pending_delete'],
+      );
+      final cents = ((debt.totalAmount - (paid.first['total'] as num)) * 100).round();
+      final now = DateTime.now();
+      final stamp = now.toIso8601String();
+
+      DebtPayment? payment;
+      if (cents > 0) {
+        payment = DebtPayment(
+          id: paymentId,
+          debtId: debtId,
+          amount: cents / 100,
+          date: now,
+          paymentMethodId: paymentMethodId,
+          syncStatus: 'pending_insert',
+          updatedAt: stamp,
+          createdAt: stamp,
+        );
+        await txn.insert(tableDebtPayments, {
+          'id': payment.id,
+          'debt_id': payment.debtId,
+          'amount': payment.amount,
+          'date': stamp,
+          'payment_method_id': paymentMethodId,
+          columnSyncStatus: 'pending_insert',
+          columnUpdatedAt: stamp,
+          'created_at': stamp,
+        });
+      }
+      await txn.rawUpdate(
+        'UPDATE $tableDebts SET status = ?, '
+        "$columnSyncStatus = CASE $columnSyncStatus WHEN 'pending_insert' THEN 'pending_insert' ELSE 'pending_update' END, "
+        '$columnUpdatedAt = ? WHERE id = ?',
+        [DebtStatus.paid.wire, stamp, debtId],
+      );
+      return payment;
+    });
   }
 
   Future<void> payDebt(String id) async {
@@ -192,6 +268,7 @@ class DebtRepository {
       totalAmount: (r['total_amount'] as num).toDouble(),
       numberOfInstallments: r['number_of_installments'] as int,
       dueDate: DateTime.parse(r['due_date'] as String),
+      deletedAt: r['deleted_at'] as String?,
       syncStatus: r[columnSyncStatus] as String? ?? 'synced',
       updatedAt: r[columnUpdatedAt] as String?,
       createdAt: r['created_at'] as String?,

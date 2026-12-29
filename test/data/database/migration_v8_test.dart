@@ -81,7 +81,7 @@ void main() {
       expect(rows, isNotEmpty);
     });
 
-    test('deleting a receivable cascades to its payments (FK ON)', () async {
+    test('a receivable with payments cannot be deleted (FK ON)', () async {
       final now = DateTime.now().toIso8601String();
       await db.execute('PRAGMA foreign_keys = ON');
 
@@ -115,16 +115,19 @@ void main() {
       );
       expect(before, hasLength(1));
 
-      // Delete the parent receivable
-      await db.delete(tableReceivables, where: 'id = ?', whereArgs: ['recv-1']);
+      // The v17 guard aborts the delete before the cascade can run
+      await expectLater(
+        db.delete(tableReceivables, where: 'id = ?', whereArgs: ['recv-1']),
+        throwsA(anything),
+      );
 
-      // Payment must be cascade-deleted
+      // Payment must survive
       final after = await db.query(
         tableReceivablePayments,
         where: 'receivable_id = ?',
         whereArgs: ['recv-1'],
       );
-      expect(after, isEmpty);
+      expect(after, hasLength(1));
     });
 
     test('status defaults to active on fresh insert', () async {

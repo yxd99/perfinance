@@ -28,11 +28,11 @@ class ReceivableRepository {
     List<dynamic> whereArgs;
 
     if (status != null) {
-      where = 'user_id = ? AND $columnSyncStatus != ? AND status = ?';
+      where = 'user_id = ? AND $columnSyncStatus != ? AND deleted_at IS NULL AND status = ?';
       whereArgs = [userId, 'pending_delete', status.wire];
     } else {
       // Default: exclude pending_delete AND hidden
-      where = 'user_id = ? AND $columnSyncStatus != ? AND status != ?';
+      where = 'user_id = ? AND $columnSyncStatus != ? AND deleted_at IS NULL AND status != ?';
       whereArgs = [userId, 'pending_delete', 'hidden'];
     }
 
@@ -45,10 +45,22 @@ class ReceivableRepository {
     return rawRows.map(_rowToReceivable).toList();
   }
 
+  /// Nombre por id, incluidos los borrados: su historial sigue visible.
+  Future<Map<String, String>> getNames(String userId) async {
+    final db = await _db;
+    final rows = await db.query(
+      tableReceivables,
+      columns: ['id', 'debtor_name'],
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    ) as List<Map<String, dynamic>>;
+    return {for (final r in rows) r['id'] as String: r['debtor_name'] as String};
+  }
+
   Future<Receivable?> getById(String id) async {
     final db = await _db;
     final rows =
-        await db.query(tableReceivables, where: 'id = ?', whereArgs: [id]);
+        await db.query(tableReceivables, where: 'id = ? AND deleted_at IS NULL', whereArgs: [id]);
     if (rows.isEmpty) return null;
     return _rowToReceivable(rows.first);
   }
@@ -102,28 +114,12 @@ class ReceivableRepository {
     );
   }
 
-  Future<void> delete(String id) async {
-    final db = await _db;
-    final rows =
-        await db.query(tableReceivables, where: 'id = ?', whereArgs: [id]);
-    if (rows.isEmpty) return;
-    if (rows.first[columnSyncStatus] == 'pending_insert') {
-      // Explicitly delete children first (mirrors debt_repository pattern; more reliable than FK cascade alone)
-      await db.delete(
-          tableReceivablePayments, where: 'receivable_id = ?', whereArgs: [id]);
-      await db.delete(tableReceivables, where: 'id = ?', whereArgs: [id]);
-    } else {
-      await db.update(
-        tableReceivables,
-        {
-          columnSyncStatus: 'pending_delete',
-          columnUpdatedAt: DateTime.now().toIso8601String(),
-        },
-        where: 'id = ?',
-        whereArgs: [id],
+  /// Borrado blando, tenga pagos o no: otro dispositivo puede tener pagos que
+  /// este no ha visto. Uno nunca subido sigue `pending_insert`.
+  Future<void> delete(String id) => _softDelete(
+        id,
+        "CASE $columnSyncStatus WHEN 'pending_insert' THEN 'pending_insert' ELSE 'pending_update' END",
       );
-    }
-  }
 
   Future<void> markSynced(String id) async {
     final db = await _db;
@@ -138,10 +134,26 @@ class ReceivableRepository {
     );
   }
 
-  Future<void> deleteLocal(String id) async {
+  /// Aplica un borrado que la nube ya no tiene (lápidas antiguas). Si quedan
+  /// hijas sin subir, el padre vuelve a subir (ya borrado) para que puedan entrar.
+  Future<void> deleteLocal(String id) {
+    const unsent = "IN ('pending_insert', 'pending_update')";
+    return _softDelete(
+      id,
+      'CASE WHEN EXISTS (SELECT 1 FROM $tableReceivablePayments '
+      'WHERE receivable_id = $tableReceivables.id AND $columnSyncStatus $unsent) '
+      "THEN 'pending_insert' ELSE 'synced' END",
+    );
+  }
+
+  Future<void> _softDelete(String id, String syncStatusSql) async {
     final db = await _db;
-    await db.delete(tableReceivables, where: 'id = ?', whereArgs: [id]);
-    // CASCADE handles child payments, but explicit delete is safe as a fallback
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.rawUpdate(
+      'UPDATE $tableReceivables SET deleted_at = COALESCE(deleted_at, ?), status = \'hidden\', '
+      '$columnSyncStatus = $syncStatusSql, $columnUpdatedAt = ? WHERE id = ?',
+      [now, now, id],
+    );
   }
 
   Future<void> upsertFromRemote(Receivable r) async {
@@ -165,6 +177,7 @@ class ReceivableRepository {
         'description': r.description,
         'due_date': r.dueDate?.toIso8601String(),
         'status': r.status.wire,
+        'deleted_at': r.deletedAt,
         columnSyncStatus: 'synced',
         columnUpdatedAt: r.updatedAt ?? now,
         'created_at': r.createdAt ?? now,
@@ -230,6 +243,7 @@ class ReceivableRepository {
           ? DateTime.parse(r['due_date'] as String)
           : null,
       status: ReceivableStatusX.fromWire(r['status'] as String?),
+      deletedAt: r['deleted_at'] as String?,
       syncStatus: r[columnSyncStatus] as String? ?? 'synced',
       updatedAt: r[columnUpdatedAt] as String?,
       createdAt: r['created_at'] as String?,

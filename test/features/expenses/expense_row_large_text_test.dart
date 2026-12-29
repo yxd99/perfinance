@@ -10,6 +10,7 @@ import 'package:perfinance/data/models/expense.dart';
 import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
 import 'package:perfinance/features/expenses/expenses_screen.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,7 +26,7 @@ Future<void> _loadRoboto() async {
   await loader.load();
 }
 
-Future<void> _pump(WidgetTester tester, String description, double amount, {double scale = 2}) async {
+Future<void> _pump(WidgetTester tester, String description, double amount, {double scale = 2, bool onCard = false}) async {
   tester.view.physicalSize = const Size(360, 800);
   tester.view.devicePixelRatio = 1;
   tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -36,7 +37,7 @@ Future<void> _pump(WidgetTester tester, String description, double amount, {doub
     userId: 'u1',
     amount: amount,
     date: DateTime.now(),
-    paymentType: 'payment_method',
+    paymentType: onCard ? 'credit_card' : 'payment_method',
     paymentRef: 'm1',
     description: description,
   );
@@ -50,6 +51,7 @@ Future<void> _pump(WidgetTester tester, String description, double amount, {doub
     overrides: [
       expensesListProvider.overrideWith((ref) async => [e]),
       filteredExpensesListProvider.overrideWith((ref) async => [e]),
+      paymentsProvider.overrideWith((ref) async => const Payments()),
       creditCardsListProvider.overrideWith((ref) async => []),
       paymentMethodsListProvider.overrideWith((ref) async => []),
       expensePaymentDisplayProvider.overrideWith(
@@ -103,6 +105,13 @@ void main() {
       _expectWholeAmount(tester);
     });
   }
+
+  testWidgets('texto grande: la compra con tarjeta conserva el monto completo y su nota', (tester) async {
+    await _pump(tester, '[CASA]: Éxito', 1250000, onCard: true);
+    expect(tester.takeException(), isNull);
+    expect(_inRow(find.text('Solo en Gastado')), findsOneWidget);
+    _expectWholeAmount(tester);
+  });
 
   testWidgets('con texto algo grande (1,3) CASA también se ve completa', (tester) async {
     await _pump(tester, '[CASA]: Éxito', 1250000, scale: 1.3);

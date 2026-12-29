@@ -219,16 +219,17 @@ void main() {
   // ── delete ────────────────────────────────────────────────────────────────
 
   group('delete', () {
-    test('hard-deletes when syncStatus is pending_insert', () async {
+    test('soft-deletes and stays pending_insert when never uploaded', () async {
       await repo.insert(_makeReceivable());
       // insert sets pending_insert
       await repo.delete('recv-1');
-      final rows =
-          await db.query(tableReceivables, where: 'id = ?', whereArgs: ['recv-1']);
-      expect(rows, isEmpty);
+      final row = await _getRow(db, 'recv-1');
+      expect(row['deleted_at'], isNotNull);
+      expect(row['status'], 'hidden');
+      expect(row[columnSyncStatus], 'pending_insert');
     });
 
-    test('sets pending_delete when syncStatus is synced', () async {
+    test('soft-deletes a synced row as pending_update', () async {
       // Insert then force-set to synced
       await repo.insert(_makeReceivable());
       await db.update(
@@ -239,10 +240,11 @@ void main() {
       );
       await repo.delete('recv-1');
       final row = await _getRow(db, 'recv-1');
-      expect(row[columnSyncStatus], 'pending_delete');
+      expect(row['deleted_at'], isNotNull);
+      expect(row[columnSyncStatus], 'pending_update');
     });
 
-    test('hard-delete also cascades to payments when pending_insert', () async {
+    test('keeps the payments when never uploaded', () async {
       await repo.insert(_makeReceivable());
       // Insert a child payment directly
       final now = DateTime.now().toIso8601String();
@@ -261,7 +263,7 @@ void main() {
         where: 'receivable_id = ?',
         whereArgs: ['recv-1'],
       );
-      expect(payments, isEmpty);
+      expect(payments, hasLength(1));
     });
   });
 
@@ -387,12 +389,12 @@ void main() {
   });
 
   group('deleteLocal', () {
-    test('hard-deletes row from DB', () async {
+    test('soft-deletes instead of removing the row', () async {
       await repo.insert(_makeReceivable());
       await repo.deleteLocal('recv-1');
-      final rows =
-          await db.query(tableReceivables, where: 'id = ?', whereArgs: ['recv-1']);
-      expect(rows, isEmpty);
+      final row = await _getRow(db, 'recv-1');
+      expect(row['deleted_at'], isNotNull);
+      expect(row[columnSyncStatus], 'synced');
     });
   });
 }

@@ -24,10 +24,12 @@ import 'package:perfinance/data/repositories/receivable_repository.dart';
 import 'package:perfinance/data/repositories/mirrored_debt_repository.dart';
 import 'package:perfinance/features/auth/auth_service.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payments_provider.dart';
+import 'package:perfinance/features/credit_cards/credit_card_payments_provider.dart';
 import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
 import 'package:perfinance/features/dashboard/dashboard_provider.dart';
 import 'package:perfinance/features/debts/debts_provider.dart';
 import 'package:perfinance/features/expenses/expenses_provider.dart';
+import 'package:perfinance/features/expenses/payments_provider.dart';
 import 'package:perfinance/features/receivables/receivables_provider.dart';
 import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:perfinance/core/observability/error_reporter.dart';
@@ -35,6 +37,7 @@ import 'package:perfinance/core/utils/date_format_utils.dart';
 import 'package:perfinance/services/paged_fetch.dart';
 import 'package:perfinance/services/pending_changes.dart';
 import 'package:perfinance/services/pull_cursor.dart';
+import 'package:perfinance/services/push_decision.dart';
 import 'package:perfinance/data/database/app_database.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -189,6 +192,8 @@ class SyncService {
     await setLastSync(DateTime.now());
 
     _ref.invalidate(expensesListProvider);
+    _ref.invalidate(paymentsProvider);
+    _ref.invalidate(cardPaymentsByCardProvider);
     _ref.invalidate(creditCardsListProvider);
     _ref.invalidate(debtsListProvider);
     _ref.invalidate(paymentMethodsListProvider);
@@ -246,15 +251,16 @@ class SyncService {
 
     for (final c in await ccRepo.getPendingForPush(userId)) {
       try {
-        if (c.syncStatus == 'pending_delete') {
-          await ccTable.delete().eq('id', c.id);
-          await ccRepo.deleteLocal(c.id);
-        } else if (c.syncStatus == 'pending_insert') {
-          await ccTable.upsert(_toRemoteCard(c), onConflict: 'id');
-        } else {
-          await ccTable.upsert(_toRemoteCard(c), onConflict: 'id');
+        switch (pushActionFor(c.syncStatus)) {
+          case PushAction.delete:
+            await ccTable.delete().eq('id', c.id);
+            await ccRepo.deleteLocal(c.id);
+          case PushAction.upsert:
+            await ccTable.upsert(_toRemoteCard(c), onConflict: 'id');
+            await ccRepo.markSynced(c.id);
+          case PushAction.skip:
+            break;
         }
-        if (c.syncStatus != 'pending_delete') await ccRepo.markSynced(c.id);
       } catch (e, st) {
         if (e is AuthException) rethrow;
         _reportPushError(e, st, 'credit_cards', c.id, c.syncStatus);
@@ -263,15 +269,16 @@ class SyncService {
 
     for (final p in await pmRepo.getPendingForPush(userId)) {
       try {
-        if (p.syncStatus == 'pending_delete') {
-          await pmTable.delete().eq('id', p.id);
-          await pmRepo.deleteLocal(p.id);
-        } else if (p.syncStatus == 'pending_insert') {
-          await pmTable.upsert(_toRemotePaymentMethod(p), onConflict: 'id');
-        } else {
-          await pmTable.upsert(_toRemotePaymentMethod(p), onConflict: 'id');
+        switch (pushActionFor(p.syncStatus)) {
+          case PushAction.delete:
+            await pmTable.delete().eq('id', p.id);
+            await pmRepo.deleteLocal(p.id);
+          case PushAction.upsert:
+            await pmTable.upsert(_toRemotePaymentMethod(p), onConflict: 'id');
+            await pmRepo.markSynced(p.id);
+          case PushAction.skip:
+            break;
         }
-        if (p.syncStatus != 'pending_delete') await pmRepo.markSynced(p.id);
       } catch (e, st) {
         if (e is AuthException) rethrow;
         _reportPushError(e, st, 'payment_methods', p.id, p.syncStatus);
@@ -280,15 +287,16 @@ class SyncService {
 
     for (final e in await expRepo.getPendingForPush(userId)) {
       try {
-        if (e.syncStatus == 'pending_delete') {
-          await expTable.delete().eq('id', e.id);
-          await expRepo.deleteLocal(e.id);
-        } else if (e.syncStatus == 'pending_insert') {
-          await expTable.upsert(_toRemoteExpense(e), onConflict: 'id');
-        } else if (e.syncStatus == 'pending_update') {
-          await expTable.upsert(_toRemoteExpense(e), onConflict: 'id');
+        switch (pushActionFor(e.syncStatus)) {
+          case PushAction.delete:
+            await expTable.delete().eq('id', e.id);
+            await expRepo.deleteLocal(e.id);
+          case PushAction.upsert:
+            await expTable.upsert(_toRemoteExpense(e), onConflict: 'id');
+            await expRepo.markSynced(e.id);
+          case PushAction.skip:
+            break;
         }
-        if (e.syncStatus != 'pending_delete') await expRepo.markSynced(e.id);
       } catch (err, st) {
         if (err is AuthException) rethrow;
         _reportPushError(err, st, 'expenses', e.id, e.syncStatus);
@@ -297,13 +305,15 @@ class SyncService {
 
     for (final p in await payRepo.getPendingForPush()) {
       try {
-        if (p.syncStatus == 'pending_delete') {
-          await payTable.delete().eq('id', p.id);
-          await payRepo.deleteLocal(p.id);
-        } else if (p.syncStatus == 'pending_insert' ||
-            p.syncStatus == 'pending_update') {
-          await payTable.upsert(_toRemoteCardPayment(p), onConflict: 'id');
-          await payRepo.markSynced(p.id);
+        switch (pushActionFor(p.syncStatus)) {
+          case PushAction.delete:
+            await payTable.delete().eq('id', p.id);
+            await payRepo.deleteLocal(p.id);
+          case PushAction.upsert:
+            await payTable.upsert(_toRemoteCardPayment(p), onConflict: 'id');
+            await payRepo.markSynced(p.id);
+          case PushAction.skip:
+            break;
         }
       } catch (e, st) {
         if (e is AuthException) rethrow;
@@ -313,8 +323,7 @@ class SyncService {
 
     for (final m in await minRepo.getPendingForPush()) {
       try {
-        if (m.syncStatus == 'pending_insert' ||
-            m.syncStatus == 'pending_update') {
+        if (pushActionFor(m.syncStatus) == PushAction.upsert) {
           await minTable.upsert(_toRemoteMinConfig(m), onConflict: 'id');
           await minRepo.markSynced(m.id);
         }
@@ -326,15 +335,16 @@ class SyncService {
 
     for (final d in await debtRepo.getPendingForPush(userId)) {
       try {
-        if (d.syncStatus == 'pending_delete') {
-          await debtsTable.delete().eq('id', d.id);
-          await debtRepo.deleteLocal(d.id);
-        } else if (d.syncStatus == 'pending_insert') {
-          await debtsTable.upsert(_toRemoteDebt(d), onConflict: 'id');
-        } else {
-          await debtsTable.upsert(_toRemoteDebt(d), onConflict: 'id');
+        switch (pushActionFor(d.syncStatus)) {
+          case PushAction.delete:
+            await debtsTable.delete().eq('id', d.id);
+            await debtRepo.deleteLocal(d.id);
+          case PushAction.upsert:
+            await debtsTable.upsert(_toRemoteDebt(d), onConflict: 'id');
+            await debtRepo.markSynced(d.id);
+          case PushAction.skip:
+            break;
         }
-        if (d.syncStatus != 'pending_delete') await debtRepo.markSynced(d.id);
       } catch (e, st) {
         if (e is AuthException) rethrow;
         _reportPushError(e, st, 'debts', d.id, d.syncStatus);
@@ -343,15 +353,15 @@ class SyncService {
 
     for (final p in await debtPayRepo.getPendingForPush()) {
       try {
-        if (p.syncStatus == 'pending_delete') {
-          await debtPaymentsTable.delete().eq('id', p.id);
-          await debtPayRepo.deleteLocal(p.id);
-        } else if (p.syncStatus == 'pending_insert') {
-          await debtPaymentsTable.upsert(
-            _toRemoteDebtPayment(p),
-            onConflict: 'id',
-          );
-          await debtPayRepo.markSynced(p.id);
+        switch (pushActionFor(p.syncStatus)) {
+          case PushAction.delete:
+            await debtPaymentsTable.delete().eq('id', p.id);
+            await debtPayRepo.deleteLocal(p.id);
+          case PushAction.upsert:
+            await debtPaymentsTable.upsert(_toRemoteDebtPayment(p), onConflict: 'id');
+            await debtPayRepo.markSynced(p.id);
+          case PushAction.skip:
+            break;
         }
       } catch (e, st) {
         if (e is AuthException) rethrow;
@@ -361,21 +371,15 @@ class SyncService {
 
     for (final a in await autoPayRepo.getPendingForPush(userId)) {
       try {
-        if (a.syncStatus == 'pending_delete') {
-          await automaticPaymentsTable.delete().eq('id', a.id);
-          await autoPayRepo.deleteLocal(a.id);
-        } else if (a.syncStatus == 'pending_insert') {
-          await automaticPaymentsTable.upsert(
-            _toRemoteAutomaticPayment(a),
-            onConflict: 'id',
-          );
-          await autoPayRepo.markSynced(a.id);
-        } else {
-          await automaticPaymentsTable.upsert(
-            _toRemoteAutomaticPayment(a),
-            onConflict: 'id',
-          );
-          await autoPayRepo.markSynced(a.id);
+        switch (pushActionFor(a.syncStatus)) {
+          case PushAction.delete:
+            await automaticPaymentsTable.delete().eq('id', a.id);
+            await autoPayRepo.deleteLocal(a.id);
+          case PushAction.upsert:
+            await automaticPaymentsTable.upsert(_toRemoteAutomaticPayment(a), onConflict: 'id');
+            await autoPayRepo.markSynced(a.id);
+          case PushAction.skip:
+            break;
         }
       } catch (e, st) {
         if (e is AuthException) rethrow;
@@ -385,21 +389,15 @@ class SyncService {
 
     for (final r in await receivableRepo.getPendingForPush(userId)) {
       try {
-        if (r.syncStatus == 'pending_delete') {
-          await receivablesTable.delete().eq('id', r.id);
-          await receivableRepo.deleteLocal(r.id);
-        } else if (r.syncStatus == 'pending_insert') {
-          await receivablesTable.upsert(
-            _toRemoteReceivable(r),
-            onConflict: 'id',
-          );
-          await receivableRepo.markSynced(r.id);
-        } else if (r.syncStatus == 'pending_update') {
-          await receivablesTable.upsert(
-            _toRemoteReceivable(r),
-            onConflict: 'id',
-          );
-          await receivableRepo.markSynced(r.id);
+        switch (pushActionFor(r.syncStatus)) {
+          case PushAction.delete:
+            await receivablesTable.delete().eq('id', r.id);
+            await receivableRepo.deleteLocal(r.id);
+          case PushAction.upsert:
+            await receivablesTable.upsert(_toRemoteReceivable(r), onConflict: 'id');
+            await receivableRepo.markSynced(r.id);
+          case PushAction.skip:
+            break;
         }
       } catch (e, st) {
         if (e is AuthException) rethrow;
@@ -409,21 +407,15 @@ class SyncService {
 
     for (final p in await receivablePayRepo.getPendingForPush()) {
       try {
-        if (p.syncStatus == 'pending_delete') {
-          await receivablePaymentsTable.delete().eq('id', p.id);
-          await receivablePayRepo.deleteLocal(p.id);
-        } else if (p.syncStatus == 'pending_insert') {
-          await receivablePaymentsTable.upsert(
-            _toRemoteReceivablePayment(p),
-            onConflict: 'id',
-          );
-          await receivablePayRepo.markSynced(p.id);
-        } else if (p.syncStatus == 'pending_update') {
-          await receivablePaymentsTable.upsert(
-            _toRemoteReceivablePayment(p),
-            onConflict: 'id',
-          );
-          await receivablePayRepo.markSynced(p.id);
+        switch (pushActionFor(p.syncStatus)) {
+          case PushAction.delete:
+            await receivablePaymentsTable.delete().eq('id', p.id);
+            await receivablePayRepo.deleteLocal(p.id);
+          case PushAction.upsert:
+            await receivablePaymentsTable.upsert(_toRemoteReceivablePayment(p), onConflict: 'id');
+            await receivablePayRepo.markSynced(p.id);
+          case PushAction.skip:
+            break;
         }
       } catch (e, st) {
         if (e is AuthException) rethrow;
@@ -466,6 +458,7 @@ class SyncService {
         managementFee: (map['management_fee'] as num).toDouble(),
         isActive: (map['is_active'] as bool?) ?? true,
         colorSlot: (map['color_slot'] as num?)?.toInt(),
+        deletedAt: map['deleted_at']?.toString(),
         syncStatus: 'synced',
         updatedAt: map['updated_at']?.toString(),
         createdAt: map['created_at']?.toString(),
@@ -541,6 +534,8 @@ class SyncService {
         cardId: map['card_id'] as String,
         amount: (map['amount'] as num).toDouble(),
         date: parseDateOnly(map['date'] as String),
+        paymentMethodId: map['payment_method_id'] as String?,
+        isAdjustment: map['is_adjustment'] as bool? ?? false,
         syncStatus: 'synced',
         updatedAt: map['updated_at']?.toString(),
         createdAt: map['created_at']?.toString(),
@@ -581,6 +576,7 @@ class SyncService {
         totalAmount: (map['total_amount'] as num).toDouble(),
         numberOfInstallments: map['number_of_installments'] as int,
         dueDate: dueDateTime,
+        deletedAt: map['deleted_at']?.toString(),
         syncStatus: 'synced',
         updatedAt: map['updated_at']?.toString(),
         createdAt: map['created_at']?.toString(),
@@ -604,6 +600,7 @@ class SyncService {
         debtId: map['debt_id'] as String,
         amount: (map['amount'] as num).toDouble(),
         date: parseDateOnly(map['date'] as String),
+        paymentMethodId: map['payment_method_id'] as String?,
         syncStatus: 'synced',
         updatedAt: map['updated_at']?.toString(),
         createdAt: map['created_at']?.toString(),
@@ -634,6 +631,7 @@ class SyncService {
             ? tryParseDateOnly(map['due_date'].toString())
             : null,
         status: ReceivableStatusX.fromWire(map['status'] as String?),
+        deletedAt: map['deleted_at']?.toString(),
         syncStatus: 'synced',
         updatedAt: map['updated_at']?.toString(),
         createdAt: map['created_at']?.toString(),
@@ -838,50 +836,27 @@ class SyncService {
   }
 
   Map<String, dynamic> _toRemoteCard(CreditCard c) {
-    final m = c.toJson();
-    m.remove('sync_status');
-    m.remove('updated_at');
-    m.remove('created_at');
-    return m;
+    return remotePayload(c.toJson());
   }
 
   Map<String, dynamic> _toRemotePaymentMethod(PaymentMethod p) {
-    final m = p.toJson();
-    m.remove('sync_status');
-    m.remove('updated_at');
-    m.remove('created_at');
-    return m;
+    return remotePayload(p.toJson());
   }
 
   Map<String, dynamic> _toRemoteExpense(Expense e) {
-    final m = e.toJson();
-    m.remove('sync_status');
-    m.remove('updated_at');
-    m.remove('created_at');
-    return m;
+    return remotePayload(e.toJson());
   }
 
   Map<String, dynamic> _toRemoteCardPayment(CardPayment p) {
-    final m = p.toJson();
-    m.remove('sync_status');
-    m.remove('updated_at');
-    m.remove('created_at');
-    return m;
+    return remotePayload(p.toJson());
   }
 
   Map<String, dynamic> _toRemoteMinConfig(MinPaymentConfig m) {
-    final map = m.toJson();
-    map.remove('sync_status');
-    map.remove('updated_at');
-    map.remove('created_at');
-    return map;
+    return remotePayload(m.toJson());
   }
 
   Map<String, dynamic> _toRemoteDebt(Debt d) {
-    final map = d.toJson();
-    map.remove('sync_status');
-    map.remove('updated_at');
-    map.remove('created_at');
+    final map = remotePayload(d.toJson());
     if (map['due_date'] is String) {
       map['due_date'] = dateOnlyIso(DateTime.parse(map['due_date'] as String));
     }
@@ -889,18 +864,11 @@ class SyncService {
   }
 
   Map<String, dynamic> _toRemoteDebtPayment(DebtPayment p) {
-    final map = p.toJson();
-    map.remove('sync_status');
-    map.remove('updated_at');
-    map.remove('created_at');
-    return map;
+    return remotePayload(p.toJson());
   }
 
   Map<String, dynamic> _toRemoteAutomaticPayment(AutomaticPayment a) {
-    final map = a.toJson();
-    map.remove('sync_status');
-    map.remove('updated_at');
-    map.remove('created_at');
+    final map = remotePayload(a.toJson());
     if (map['next_run_date'] is String) {
       map['next_run_date'] = dateOnlyIso(
         DateTime.parse(map['next_run_date'] as String),
@@ -911,10 +879,7 @@ class SyncService {
   }
 
   Map<String, dynamic> _toRemoteReceivable(Receivable r) {
-    final map = r.toJson();
-    map.remove('sync_status');
-    map.remove('updated_at');
-    map.remove('created_at');
+    final map = remotePayload(r.toJson());
     if (map['due_date'] is String) {
       map['due_date'] = dateOnlyIso(DateTime.parse(map['due_date'] as String));
     }
@@ -922,10 +887,7 @@ class SyncService {
   }
 
   Map<String, dynamic> _toRemoteReceivablePayment(ReceivablePayment p) {
-    final map = p.toJson();
-    map.remove('sync_status');
-    map.remove('updated_at');
-    map.remove('created_at');
+    final map = remotePayload(p.toJson());
     if (map['date'] is String) {
       map['date'] = dateOnlyIso(DateTime.parse(map['date'] as String));
     }

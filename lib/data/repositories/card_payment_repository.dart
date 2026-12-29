@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perfinance/data/database/app_database.dart';
 import 'package:perfinance/data/database/database_provider.dart';
 import 'package:perfinance/data/models/card_payment.dart';
-import 'package:sqflite/sqflite.dart';
 
 final cardPaymentRepositoryProvider = Provider<CardPaymentRepository>((ref) {
   return CardPaymentRepository(ref);
@@ -26,6 +25,17 @@ class CardPaymentRepository {
       where: 'card_id = ? AND sync_status != ?',
       whereArgs: [cardId, 'pending_delete'],
       orderBy: 'date DESC',
+    ) as List<Map<String, dynamic>>;
+    return rows.map(_rowToPayment).toList();
+  }
+
+  /// Todos los pagos del usuario, incluidos los de padres ya borrados.
+  Future<List<CardPayment>> getAllForUser(String userId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      'SELECT p.* FROM $tableCardPayments p JOIN $tableCreditCards o ON o.id = p.card_id '
+      'WHERE o.user_id = ? AND p.$columnSyncStatus != ? ORDER BY p.date DESC',
+      [userId, 'pending_delete'],
     ) as List<Map<String, dynamic>>;
     return rows.map(_rowToPayment).toList();
   }
@@ -62,6 +72,8 @@ class CardPaymentRepository {
         'card_id': p.cardId,
         'amount': p.amount,
         'date': p.date.toIso8601String(),
+        'payment_method_id': p.paymentMethodId,
+        'is_adjustment': p.isAdjustment ? 1 : 0,
         columnSyncStatus: 'pending_insert',
         columnUpdatedAt: now,
         'created_at': now,
@@ -69,18 +81,14 @@ class CardPaymentRepository {
     );
   }
 
+  /// Cambia el pago y lo deja por subir. Uno nunca subido sigue `pending_insert`.
   Future<void> update(CardPayment p) async {
     final db = await _db;
-    await db.update(
-      tableCardPayments,
-      {
-        'amount': p.amount,
-        'date': p.date.toIso8601String(),
-        columnSyncStatus: 'pending_update',
-        columnUpdatedAt: DateTime.now().toIso8601String(),
-      },
-      where: 'id = ?',
-      whereArgs: [p.id],
+    await db.rawUpdate(
+      'UPDATE $tableCardPayments SET amount = ?, date = ?, payment_method_id = ?, is_adjustment = ?, '
+      "$columnSyncStatus = CASE $columnSyncStatus WHEN 'synced' THEN 'pending_update' ELSE $columnSyncStatus END, "
+      '$columnUpdatedAt = ? WHERE id = ?',
+      [p.amount, p.date.toIso8601String(), p.paymentMethodId, p.isAdjustment ? 1 : 0, DateTime.now().toIso8601String(), p.id],
     );
   }
 
@@ -120,18 +128,20 @@ class CardPaymentRepository {
       return;
     }
     final now = DateTime.now().toIso8601String();
-    await db.insert(
+    await upsertRowById(
+      db,
       tableCardPayments,
       {
         'id': p.id,
         'card_id': p.cardId,
         'amount': p.amount,
         'date': p.date.toIso8601String(),
+        'payment_method_id': p.paymentMethodId,
+        'is_adjustment': p.isAdjustment ? 1 : 0,
         columnSyncStatus: 'synced',
         columnUpdatedAt: p.updatedAt ?? now,
         'created_at': p.createdAt ?? now,
       },
-      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
@@ -141,6 +151,8 @@ class CardPaymentRepository {
       cardId: r['card_id'] as String,
       amount: (r['amount'] as num).toDouble(),
       date: DateTime.parse(r['date'] as String),
+      paymentMethodId: r['payment_method_id'] as String?,
+      isAdjustment: (r['is_adjustment'] as int? ?? 0) == 1,
       syncStatus: r[columnSyncStatus] as String? ?? 'synced',
       updatedAt: r[columnUpdatedAt] as String?,
       createdAt: r['created_at'] as String?,

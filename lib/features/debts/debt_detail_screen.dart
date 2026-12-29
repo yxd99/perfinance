@@ -13,10 +13,16 @@ import 'package:perfinance/data/models/mirrored_debt_payment.dart';
 import 'package:perfinance/data/repositories/debt_payment_repository.dart';
 import 'package:perfinance/data/repositories/debt_repository.dart';
 import 'package:perfinance/data/repositories/mirrored_debt_repository.dart';
+import 'package:perfinance/features/accounts/account_hue_provider.dart';
 import 'package:perfinance/features/debts/debt_list_copy.dart';
 import 'package:perfinance/features/debts/debts_provider.dart';
+import 'package:perfinance/features/expenses/movement.dart';
+import 'package:perfinance/features/expenses/widgets/account_note_chip.dart';
+import 'package:perfinance/features/payments/payment_changes.dart';
+import 'package:perfinance/features/payments/payment_history_row.dart';
+import 'package:perfinance/features/payments/payment_sheet.dart';
+import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:perfinance/services/sync_service.dart';
-import 'package:uuid/uuid.dart';
 
 class DebtDetailScreen extends ConsumerStatefulWidget {
   final Debt debt;
@@ -68,6 +74,8 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
     final isActive = status == DebtStatus.active;
     final isPaid = status == DebtStatus.paid;
     final isHidden = status == DebtStatus.hidden;
+    final methods = ref.watch(paymentMethodsListProvider).valueOrNull;
+    final accounts = methods == null ? null : {for (final m in methods) m.id: m.name};
 
     return Scaffold(
       appBar: AppBar(
@@ -89,7 +97,8 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
           final remaining = _debt.totalAmount - totalPaid;
           final overdue = isDebtOverdue(DebtWithPaid(debt: _debt, paid: totalPaid), DateTime.now());
           final installmentsPaid = _debt.amountPerInstallment > 0
-              ? (totalPaid / _debt.amountPerInstallment).floor()
+              // La tolerancia cubre los centavos que se pierden al redondear.
+              ? (totalPaid / _debt.amountPerInstallment + 0.001).floor()
               : 0;
 
           return ListView(
@@ -97,6 +106,7 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
             children: [
               if (isPaid)
                 _InfoBanner(
+                  lead: 'Pagada. ',
                   message: 'Esta deuda está marcada como pagada. Reactívala para registrar nuevos pagos.',
                   background: c.positiveSoft,
                   foreground: c.ink,
@@ -173,7 +183,7 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: remaining <= 0 ? null : () => _payInstallment(context),
+                        onPressed: remaining <= 0 ? null : () => _payInstallment(context, remaining),
                         icon: const Icon(CupertinoIcons.creditcard),
                         label: const Text('Pagar cuota'),
                       ),
@@ -196,10 +206,25 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
                     ? const [_EmptyRow('Todavía no registraste pagos.')]
                     : [
                         for (final p in payments)
-                          _PaymentRow(
-                            amount: '\$${formatCurrencyDisplay(p.amount, hideValues)}',
-                            date: formatDisplayDate(p.date),
-                            onDelete: () => _deletePayment(context, p),
+                          PaymentHistoryRow(
+                            chip: p.paymentMethodId == null
+                                ? const NoAccountChip()
+                                : AccountNoteChip(color: ref.accountHue(context, p.paymentMethodId!)),
+                            title: Text(formatDisplayDate(p.date.toLocal()), style: Theme.of(context).textTheme.bodyLarge),
+                            subtitle: paymentSourceText(p.paymentMethodId, accounts),
+                            amount: Text(
+                              '\$${formatCurrencyDisplay(p.amount, hideValues)}',
+                              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                            onTap: () => _editPayment(context, p),
+                            trailing: IconButton(
+                              icon: Icon(CupertinoIcons.trash, color: c.textMuted, size: 20),
+                              tooltip: 'Eliminar pago del ${formatDisplayDate(p.date.toLocal())}',
+                              onPressed: () => _deletePayment(context, p),
+                            ),
                           ),
                       ],
               ),
@@ -226,7 +251,11 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              _InfoBanner(message: 'Registrada por ${_debt.creditorEmail}', background: c.infoSoft, foreground: c.info),
+              _InfoBanner(
+                message: 'Registrada por ${_debt.creditorEmail}. Solo esa persona registra los pagos.',
+                background: c.infoSoft,
+                foreground: c.ink,
+              ),
               if (_debt.isRevoked)
                 _InfoBanner(
                   message: 'Esta deuda fue cancelada por ${_debt.creditorEmail}',
@@ -267,11 +296,18 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
                     : [
                         // Sin eliminar: quien debe no borra pagos individuales.
                         for (final p in payments)
-                          _PaymentRow(
+                          _MirroredPaymentRow(
                             amount: '\$${formatCurrencyDisplay(p.amount, hideValues)}',
                             date: formatDisplayDate(p.date),
                           ),
                       ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Text(
+                  'Estos pagos no suman a tu Gastado ni a tu Pagado. Si quieres verlos en tu mes, regístralos como egreso.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: c.textMuted),
+                ),
               ),
             ],
           );
@@ -301,26 +337,18 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
     }
   }
 
+  /// Vuelve a leer el estado y el historial después de tocar pagos.
+  Future<void> _reload() async {
+    if (!mounted) return;
+    final fresh = await ref.read(debtRepositoryProvider).getById(_debt.id);
+    if (!mounted) return;
+    if (fresh != null) _debt = fresh;
+    _refreshPayments();
+  }
+
   Future<void> _payDebt(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Marcar como pagada'),
-        content: Text('¿Marcar «${_debt.name}» como pagada?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Pagar')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await ref.read(debtRepositoryProvider).payDebt(_debt.id);
-    if (mounted) {
-      ref.invalidate(debtsListProvider);
-      ref.invalidate(filteredDebtsWithPaidProvider);
-      final fresh = await ref.read(debtRepositoryProvider).getById(_debt.id);
-      if (fresh != null && mounted) setState(() => _debt = fresh);
-    }
+    await payOffDebt(context, debtId: _debt.id, debtName: _debt.name);
+    await _reload();
   }
 
   Future<void> _reactivateDebt(BuildContext context) async {
@@ -359,50 +387,30 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
     }
   }
 
-  Future<void> _payInstallment(BuildContext context) async {
-    final amount = _debt.amountPerInstallment;
-    if (amount <= 0) return;
-    await _recordPayment(context, amount);
+  Future<void> _payInstallment(BuildContext context, double remaining) async {
+    final installment = _debt.amountPerInstallment;
+    if (installment <= 0) return;
+    // Si después de esta cuota faltaría menos de un peso, se paga todo.
+    final amount = remaining - installment < 1 ? remaining : installment;
+    await _openPayment(context, title: 'Pagar cuota', amount: amount);
   }
 
-  Future<void> _payCustom(BuildContext context) async {
-    final c = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Pagar monto personalizado'),
-        content: CurrencyTextField(
-          controller: c,
-          decoration: const InputDecoration(labelText: 'Monto'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () {
-              if (c.text.trim().isNotEmpty) Navigator.pop(ctx, true);
-            },
-            child: const Text('Registrar pago'),
-          ),
-        ],
-      ),
+  Future<void> _payCustom(BuildContext context) => _openPayment(context, title: 'Pagar monto personalizado');
+
+  Future<void> _openPayment(BuildContext context, {required String title, double? amount}) async {
+    await showNewPaymentSheet(
+      context,
+      kind: MovementKind.debtPayment,
+      parentId: _debt.id,
+      initialAmount: amount,
+      title: title,
     );
-    if (ok != true || c.text.trim().isEmpty) return;
-    final amount = parseCurrency(c.text);
-    if (amount == null || amount <= 0) return;
-    await _recordPayment(context, amount);
+    await _reload();
   }
 
-  Future<void> _recordPayment(BuildContext context, double amount) async {
-    final repo = ref.read(debtPaymentRepositoryProvider);
-    await repo.insert(DebtPayment(id: const Uuid().v4(), debtId: _debt.id, amount: amount, date: DateTime.now()));
-    if (mounted) {
-      _refreshPayments();
-      ref.invalidate(debtsListProvider);
-      ref
-          .read(syncServiceProvider)
-          .pushPendingIfOnline()
-          .catchError((Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'debts.push'));
-    }
+  Future<void> _editPayment(BuildContext context, DebtPayment p) async {
+    await showEditPaymentSheet(context, kind: MovementKind.debtPayment, parentId: _debt.id, paymentId: p.id);
+    await _reload();
   }
 
   Future<void> _deleteDebt(BuildContext context) async {
@@ -410,7 +418,7 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Eliminar deuda'),
-        content: Text('¿Eliminar «${_debt.name}»? Se mantendrá el historial de pagos hasta la próxima sincronización.'),
+        content: Text('¿Eliminar «${_debt.name}»? Los pagos que registraste se conservan.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Eliminar')),
@@ -431,34 +439,19 @@ class _DebtDetailScreenState extends ConsumerState<DebtDetailScreen> {
   }
 
   Future<void> _deletePayment(BuildContext context, DebtPayment p) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar pago'),
-        content: Text(
-          '¿Eliminar el pago de \$${formatCurrencyDisplay(p.amount, ref.read(hideValuesProvider).value ?? false)} del ${formatDisplayDate(p.date)}?',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
+    final messenger = ScaffoldMessenger.of(context);
+    final deleted = await confirmAndDeletePayment(
+      context,
+      kind: MovementKind.debtPayment,
+      parentId: _debt.id,
+      paymentId: p.id,
+      amount: p.amount,
+      date: p.date.toLocal(),
     );
-    if (ok != true) return;
-    await ref.read(debtPaymentRepositoryProvider).delete(p.id);
-    if (mounted) {
-      _refreshPayments();
-      ref.invalidate(debtsListProvider);
-      ref.invalidate(filteredDebtsWithPaidProvider);
-      ref
-          .read(syncServiceProvider)
-          .pushPendingIfOnline()
-          .catchError((Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'debts.push'));
+    if (deleted == false) {
+      messenger.showSnackBar(const SnackBar(content: Text('No pudimos eliminar el pago. Prueba de nuevo.')));
     }
+    if (deleted == true) await _reload();
   }
 }
 
@@ -559,7 +552,10 @@ class _HideButton extends StatelessWidget {
 }
 
 class _InfoBanner extends StatelessWidget {
-  const _InfoBanner({required this.message, required this.background, required this.foreground});
+  const _InfoBanner({this.lead, required this.message, required this.background, required this.foreground});
+
+  /// Comienzo en negrita.
+  final String? lead;
   final String message;
   final Color background;
   final Color foreground;
@@ -570,8 +566,13 @@ class _InfoBanner extends StatelessWidget {
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
-      child: Text(
-        message,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            if (lead != null) TextSpan(text: lead, style: const TextStyle(fontWeight: FontWeight.w700)),
+            TextSpan(text: message),
+          ],
+        ),
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: foreground, fontWeight: FontWeight.w500),
       ),
     );
@@ -633,34 +634,23 @@ class _DueDateRow extends StatelessWidget {
   }
 }
 
-class _PaymentRow extends StatelessWidget {
-  const _PaymentRow({required this.amount, required this.date, this.onDelete});
+class _MirroredPaymentRow extends StatelessWidget {
+  const _MirroredPaymentRow({required this.amount, required this.date});
 
   final String amount;
   final String date;
-  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final t = Theme.of(context).textTheme;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 4, onDelete == null ? 16 : 0, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: Row(
           children: [
             Expanded(child: Text(date, style: t.bodyLarge)),
-            Text(
-              amount,
-              style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, fontFeatures: kTabularFigures),
-            ),
-            if (onDelete != null)
-              IconButton(
-                icon: Icon(CupertinoIcons.trash, color: c.danger, size: 20),
-                tooltip: 'Eliminar pago',
-                onPressed: onDelete,
-              ),
+            Text(amount, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, fontFeatures: kTabularFigures)),
           ],
         ),
       ),

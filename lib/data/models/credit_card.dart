@@ -8,6 +8,8 @@ class CreditCard {
 
   /// Posición en la paleta de billetes elegida por el usuario; null = automático.
   final int? colorSlot;
+  /// Marca de borrado blando (ISO 8601); la fila se conserva para sus pagos.
+  final String? deletedAt;
   final String syncStatus;
   final String? updatedAt;
   final String? createdAt;
@@ -20,6 +22,7 @@ class CreditCard {
     required this.managementFee,
     this.isActive = true,
     this.colorSlot,
+    this.deletedAt,
     this.syncStatus = 'synced',
     this.updatedAt,
     this.createdAt,
@@ -33,6 +36,7 @@ class CreditCard {
         'management_fee': managementFee,
         'is_active': isActive,
         'color_slot': colorSlot,
+        'deleted_at': deletedAt,
         'sync_status': syncStatus,
         'updated_at': updatedAt,
         'created_at': createdAt,
@@ -47,6 +51,7 @@ class CreditCard {
       managementFee: (json['management_fee'] as num).toDouble(),
       isActive: _parseIsActive(json['is_active']),
       colorSlot: (json['color_slot'] as num?)?.toInt(),
+      deletedAt: json['deleted_at'] as String?,
       syncStatus: json['sync_status'] as String? ?? 'synced',
       updatedAt: json['updated_at'] as String?,
       createdAt: json['created_at'] as String?,
@@ -68,6 +73,7 @@ class CreditCard {
     double? managementFee,
     bool? isActive,
     int? colorSlot,
+    String? deletedAt,
     String? syncStatus,
     String? updatedAt,
     String? createdAt,
@@ -80,6 +86,7 @@ class CreditCard {
       managementFee: managementFee ?? this.managementFee,
       isActive: isActive ?? this.isActive,
       colorSlot: colorSlot ?? this.colorSlot,
+      deletedAt: deletedAt ?? this.deletedAt,
       syncStatus: syncStatus ?? this.syncStatus,
       updatedAt: updatedAt ?? this.updatedAt,
       createdAt: createdAt ?? this.createdAt,

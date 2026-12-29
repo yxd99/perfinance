@@ -6,7 +6,11 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// Opens an in-memory SQLite database using the app's REAL schema
 /// (createAppSchema / upgradeAppSchema), so tests cannot drift from production.
 /// [fromVersion] simulates an existing DB at that version (migration path test).
-Future<dynamic> openTestDatabase({int? fromVersion}) async {
+/// [seed] writes rows into that historic DB before it is upgraded.
+Future<dynamic> openTestDatabase({
+  int? fromVersion,
+  Future<void> Function(dynamic db)? seed,
+}) async {
   sqfliteFfiInit();
   databaseFactoryFfi.setDatabasesPath('/tmp');
 
@@ -16,7 +20,11 @@ Future<dynamic> openTestDatabase({int? fromVersion}) async {
     // Needs a real file: an in-memory database is discarded when closed.
     final dir = await Directory.systemTemp.createTemp('perfinance_migration');
     path = '${dir.path}/test.db';
-    final createFn = fromVersion <= 5
+    final createFn = fromVersion >= 16
+        ? _createV16Schema
+        : fromVersion >= 15
+        ? _createV15Schema
+        : fromVersion <= 5
         ? _createV5Schema
         : fromVersion <= 7
             ? _createV7Schema
@@ -34,6 +42,7 @@ Future<dynamic> openTestDatabase({int? fromVersion}) async {
         onCreate: (db, v) async => createFn(db),
       ),
     );
+    if (seed != null) await seed(db);
     await db.close();
   }
 
@@ -240,6 +249,24 @@ Future<void> _createV11Schema(dynamic db) async {
   await db.execute(
     'ALTER TABLE $tableMinPaymentConfigs ADD COLUMN effective_day INTEGER NOT NULL DEFAULT 1',
   );
+}
+
+/// Base de un usuario con la app ya instalada (llegada por upgrades, así que
+/// `debt_payments` tiene ON DELETE CASCADE).
+Future<void> _createV16Schema(dynamic db) async {
+  await _createV15Schema(db);
+  await db.execute('ALTER TABLE $tableCreditCards ADD COLUMN color_slot INTEGER');
+  await db.execute('ALTER TABLE $tablePaymentMethods ADD COLUMN color_slot INTEGER');
+}
+
+Future<void> _createV15Schema(dynamic db) async {
+  await _createV11Schema(db);
+  await db.execute('ALTER TABLE $tableCreditCards ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+  await db.execute("ALTER TABLE $tableAutomaticPayments ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  await db.execute(
+    'CREATE INDEX idx_automatic_payments_user_next ON $tableAutomaticPayments(user_id, next_run_date)',
+  );
+  await db.execute('CREATE TABLE $tableSyncCursors (table_name TEXT PRIMARY KEY, cursor TEXT NOT NULL)');
 }
 
 Future<void> _createV5Schema(dynamic db) async {
