@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoDatePicker;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
@@ -127,10 +128,46 @@ void main() {
     expect((await h.expenses.getAll('u1')).single.amount, 150000);
   });
 
+  testWidgets('la hoja trae el valor que se puso en el servicio', (tester) async {
+    final h = await withEnergy();
+    await h.pump(tester, _screen);
+    await openPaymentSheet(tester);
+    expect(find.widgetWithText(TextField, '142.000'), findsOneWidget);
+    await tester.tap(register);
+    await tester.pumpAndSettle();
+
+    expect((await h.expenses.getAll('u1')).single.amount, 142000);
+  });
+
+  testWidgets('sin valor en el servicio, el último pago es solo una guía', (tester) async {
+    final h = await Harness.create();
+    await h.add(service(due: DateTime(2027, 1, 15)), [payment(DateTime(2026, 12, 15), 130000)]);
+    await h.pump(tester, _screen);
+    await openPaymentSheet(tester);
+    final field = tester.widget<TextField>(find.byType(TextField).last);
+    expect(field.controller!.text, isEmpty);
+    expect(field.decoration!.hintText, contains('130.000'));
+  });
+
+  testWidgets('al pagar un vencido, el próximo pago se cambia a una fecha posterior a hoy',
+      (tester) async {
+    final h = await Harness.create();
+    await h.add(service(due: DateTime(2026, 11, 15), estimate: 142000));
+    await h.pump(tester, _screen);
+    await openPaymentSheet(tester);
+    // Diciembre sigue sin pagar: no se salta solo.
+    expect(find.text('Próximo pago: 15 de diciembre'), findsOneWidget);
+    await tester.tap(find.text('Cambiar'));
+    await tester.pumpAndSettle();
+    final picker = tester.widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker));
+    expect(picker.minimumDate, DateTime(2027, 1, 15));
+  });
+
   testWidgets('sin valor no registra nada', (tester) async {
     final h = await withEnergy();
     await h.pump(tester, _screen);
     await openPaymentSheet(tester);
+    await tester.enterText(find.byType(TextField).last, '');
     await tester.tap(register);
     await tester.pumpAndSettle();
 
