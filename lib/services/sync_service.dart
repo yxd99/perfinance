@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perfinance/data/database/database_provider.dart';
@@ -11,6 +13,8 @@ import 'package:perfinance/data/repositories/credit_card_repository.dart';
 import 'package:perfinance/data/models/debt.dart';
 import 'package:perfinance/data/models/debt_payment.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
+import 'package:perfinance/data/models/household_service.dart';
+import 'package:perfinance/data/repositories/household_service_repository.dart';
 import 'package:perfinance/data/repositories/debt_payment_repository.dart';
 import 'package:perfinance/data/repositories/debt_repository.dart';
 import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
@@ -24,6 +28,7 @@ import 'package:perfinance/data/repositories/receivable_repository.dart';
 import 'package:perfinance/data/repositories/mirrored_debt_repository.dart';
 import 'package:perfinance/features/auth/auth_service.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payments_provider.dart';
+import 'package:perfinance/features/household_services/household_services_provider.dart';
 import 'package:perfinance/features/credit_cards/credit_card_payments_provider.dart';
 import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
 import 'package:perfinance/features/dashboard/dashboard_provider.dart';
@@ -40,6 +45,7 @@ import 'package:perfinance/services/pull_cursor.dart';
 import 'package:perfinance/services/push_decision.dart';
 import 'package:perfinance/data/database/app_database.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:perfinance/services/reminder_scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:io';
@@ -61,6 +67,8 @@ class SyncService {
   SyncService(this._ref);
   final Ref _ref;
   bool _isSyncing = false;
+  Future<void>? _fullSync;
+  Completer<void>? _pushDone;
   bool _pushQueued = false;
 
   Future<String?> get _userId async => _ref.read(authServiceProvider).userId;
@@ -86,6 +94,8 @@ class SyncService {
 
   /// Cierra la base SQLite, elimina el archivo local y limpia last sync. Llamar antes de signOut.
   Future<void> clearLocalDataOnLogout() async {
+    // Primero los avisos: se cancelan aunque falle lo que sigue.
+    await _ref.read(reminderSchedulerProvider).endSession();
     final db = await _ref.read(databaseProvider.future);
     final path = db.path;
     await db.close();
@@ -96,8 +106,17 @@ class SyncService {
   }
 
   /// Push + pull. Con [silent] no muestra el banner (sincronización de fondo).
-  Future<void> syncNow({bool silent = false}) async {
-    if (_isSyncing) return;
+  /// Si ya hay una en curso, espera esa misma: quien llama puede confiar en que
+  /// al terminar los datos locales están al día.
+  Future<void> syncNow({bool silent = false}) =>
+      _fullSync ??= _runFullSync(silent: silent).whenComplete(() {
+        _fullSync = null;
+      });
+
+  Future<void> _runFullSync({required bool silent}) async {
+    while (_isSyncing) {
+      await _pushDone?.future;
+    }
     _isSyncing = true;
     if (!silent) _ref.read(isSyncingProvider.notifier).state = true;
     try {
@@ -137,11 +156,19 @@ class SyncService {
       if (offline) return;
       final userId = await _userId;
       if (userId == null) return;
+      // Otra pudo empezar mientras se revisaba la conexión.
+      if (_isSyncing) {
+        _pushQueued = true;
+        return;
+      }
       _isSyncing = true;
+      final done = _pushDone = Completer<void>();
       try {
         await _push(userId);
       } finally {
         _isSyncing = false;
+        _pushDone = null;
+        done.complete();
         _runQueuedPush();
       }
     } finally {
@@ -189,6 +216,11 @@ class SyncService {
 
     await _push(userId);
     await _pull(userId);
+    // Los básicos se crean solo después de bajar la nube, así un teléfono nuevo
+    // no pisa los servicios que se editaron en otro.
+    if (await _ref.read(householdServiceRepositoryProvider).ensureBasics(userId)) {
+      await _push(userId);
+    }
     await setLastSync(DateTime.now());
 
     _ref.invalidate(expensesListProvider);
@@ -203,7 +235,7 @@ class SyncService {
     _ref.invalidate(dashboardUsageProvider);
     _ref.invalidate(dashboardComparisonProvider);
     _ref.invalidate(dashboardAutomaticPaymentsSummaryProvider);
-    _ref.invalidate(pendingChangesCountProvider);
+    refreshServices(_ref.invalidate);
   }
 
   void _reportPushError(
@@ -235,6 +267,7 @@ class SyncService {
     final debtRepo = _ref.read(debtRepositoryProvider);
     final debtPayRepo = _ref.read(debtPaymentRepositoryProvider);
     final autoPayRepo = _ref.read(automaticPaymentRepositoryProvider);
+    final serviceRepo = _ref.read(householdServiceRepositoryProvider);
     final receivableRepo = _ref.read(receivableRepositoryProvider);
     final receivablePayRepo = _ref.read(receivablePaymentRepositoryProvider);
 
@@ -290,10 +323,12 @@ class SyncService {
         switch (pushActionFor(e.syncStatus)) {
           case PushAction.delete:
             await expTable.delete().eq('id', e.id);
-            await expRepo.deleteLocal(e.id);
+            await expRepo.confirmDeleted(e.id);
+          case PushAction.upsert when expenseYieldsToRemote(e):
+            await _pushGeneratedExpense(e, expRepo);
           case PushAction.upsert:
             await expTable.upsert(_toRemoteExpense(e), onConflict: 'id');
-            await expRepo.markSynced(e.id);
+            await expRepo.markSynced(e);
           case PushAction.skip:
             break;
         }
@@ -377,13 +412,41 @@ class SyncService {
             await autoPayRepo.deleteLocal(a.id);
           case PushAction.upsert:
             await automaticPaymentsTable.upsert(_toRemoteAutomaticPayment(a), onConflict: 'id');
-            await autoPayRepo.markSynced(a.id);
+            await autoPayRepo.markSynced(a);
           case PushAction.skip:
             break;
         }
       } catch (e, st) {
         if (e is AuthException) rethrow;
         _reportPushError(e, st, 'automatic_payments', a.id, a.syncStatus);
+      }
+    }
+
+    final servicesTable = _supabase.from('household_services');
+    for (final s in await serviceRepo.getPendingForPush(userId)) {
+      try {
+        final payload = householdServicePayload(s);
+        // Una fila por pedido, nunca en lote: PostgREST toma las columnas de
+        // todas las filas y escribiría null en el deleted_at de las que lo
+        // omiten, con lo que reviviría servicios eliminados.
+        if (serviceYieldsToRemote(s)) {
+          final inserted = await servicesTable
+              .upsert(payload, onConflict: 'id', ignoreDuplicates: true)
+              .select('id');
+          await serviceRepo.markSynced(s);
+          if (inserted.isEmpty) {
+            final remote = await servicesTable.select().eq('id', s.id).maybeSingle();
+            if (remote != null) {
+              await serviceRepo.upsertFromRemote(HouseholdService.fromJson(remote));
+            }
+          }
+        } else {
+          await servicesTable.upsert(payload, onConflict: 'id');
+          await serviceRepo.markSynced(s);
+        }
+      } catch (e, st) {
+        if (e is AuthException) rethrow;
+        _reportPushError(e, st, 'household_services', s.id, s.syncStatus);
       }
     }
 
@@ -433,6 +496,7 @@ class SyncService {
     final debtRepo = _ref.read(debtRepositoryProvider);
     final debtPayRepo = _ref.read(debtPaymentRepositoryProvider);
     final autoPayRepo = _ref.read(automaticPaymentRepositoryProvider);
+    final serviceRepo = _ref.read(householdServiceRepositoryProvider);
     final receivableRepo = _ref.read(receivableRepositoryProvider);
     final receivablePayRepo = _ref.read(receivablePaymentRepositoryProvider);
 
@@ -502,19 +566,7 @@ class SyncService {
     for (final map in expRes) {
       final id = map['id'] as String;
       remoteExpenseIds.add(id);
-      final e = Expense(
-        id: id,
-        userId: map['user_id'] as String,
-        amount: (map['amount'] as num).toDouble(),
-        date: parseDateOnly(map['date'] as String),
-        paymentType: map['payment_type'] as String,
-        paymentRef: map['payment_ref'] as String,
-        description: map['description'] as String?,
-        syncStatus: 'synced',
-        updatedAt: map['updated_at']?.toString(),
-        createdAt: map['created_at']?.toString(),
-      );
-      await expRepo.upsertFromRemote(e);
+      await expRepo.upsertFromRemote(_expenseFromRemote(map));
     }
     await _applyTombstones(
       tombstones,
@@ -703,6 +755,12 @@ class SyncService {
       autoPayRepo.deleteLocal,
     );
 
+    // Sin tombstones: un servicio eliminado baja como fila con deleted_at.
+    final serviceRes = await _selectChanged('household_services', cursors, userId: userId);
+    for (final map in serviceRes) {
+      await serviceRepo.upsertFromRemote(HouseholdService.fromJson(map));
+    }
+
     await _pullMirroredDebts(userId);
     await _savePullCursors(db, cursors);
   }
@@ -791,6 +849,7 @@ class SyncService {
 
   /// Borra localmente lo que se borró desde otro dispositivo. Antes confirma
   /// en la nube que la fila ya no existe: pudo recrearse después del borrado.
+  /// Las filas locales con cambios pendientes no se tocan.
   Future<void> _applyTombstones(
     Map<String, Set<String>> tombstones,
     String table,
@@ -808,8 +867,10 @@ class SyncService {
           .select('id')
           .inFilter('id', chunk);
       final aliveIds = alive.map((r) => r['id'] as String).toSet();
+      final db = await _ref.read(databaseProvider.future);
+      final pending = await pendingIdsAmong(db, table, chunk);
       for (final id in chunk) {
-        if (!aliveIds.contains(id)) await deleteLocal(id);
+        if (!aliveIds.contains(id) && !pending.contains(id)) await deleteLocal(id);
       }
     }
   }
@@ -842,6 +903,46 @@ class SyncService {
   Map<String, dynamic> _toRemotePaymentMethod(PaymentMethod p) {
     return remotePayload(p.toJson());
   }
+
+  /// Sube un cobro generado aquí sin pisar lo que haya en la nube: si otro
+  /// teléfono lo eliminó, lo quita; si ya existe, se queda con esa versión.
+  Future<void> _pushGeneratedExpense(Expense e, ExpenseRepository expRepo) async {
+    final expTable = _supabase.from('expenses');
+    if (await expTable.select('id').eq('id', e.id).maybeSingle() == null) {
+      final deleted = await _supabase
+          .from('deleted_records')
+          .select('record_id')
+          .eq('table_name', 'expenses')
+          .eq('record_id', e.id)
+          .limit(1);
+      if (deleted.isNotEmpty) {
+        await expRepo.deleteLocal(e.id);
+        return;
+      }
+    }
+    await expTable.upsert(_toRemoteExpense(e), onConflict: 'id', ignoreDuplicates: true);
+    await expRepo.markSynced(e);
+    final remote = await expTable.select().eq('id', e.id).maybeSingle();
+    if (remote != null) await expRepo.upsertFromRemote(_expenseFromRemote(remote));
+  }
+
+  Expense _expenseFromRemote(Map<String, dynamic> map) => Expense(
+        id: map['id'] as String,
+        userId: map['user_id'] as String,
+        amount: (map['amount'] as num).toDouble(),
+        date: parseDateOnly(map['date'] as String),
+        paymentType: map['payment_type'] as String,
+        paymentRef: map['payment_ref'] as String,
+        description: map['description'] as String?,
+        serviceId: map['service_id'] as String?,
+        serviceDueDate: map['service_due_date'] == null
+            ? null
+            : parseDateOnly(map['service_due_date'] as String),
+        serviceValidatedAt: map['service_validated_at']?.toString(),
+        syncStatus: 'synced',
+        updatedAt: map['updated_at']?.toString(),
+        createdAt: map['created_at']?.toString(),
+      );
 
   Map<String, dynamic> _toRemoteExpense(Expense e) {
     return remotePayload(e.toJson());

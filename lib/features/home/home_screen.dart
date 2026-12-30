@@ -23,7 +23,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// Shell principal: barra inferior Mes · Egresos · + · Deudas · Más.
 ///
 /// Al abrir sincroniza si los datos están viejos, procesa los pagos automáticos
-/// y escucha la red para subir lo pendiente al reconectar.
+/// y escucha la red para subir lo pendiente al reconectar. Al volver del segundo
+/// plano procesa los pagos automáticos que vencieron entretanto.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -33,6 +34,11 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  late final AppLifecycleListener _lifecycle;
+  late final _automaticPayments = AutomaticPaymentsRunner(
+    run: _syncThenProcess,
+    hasDue: ref.read(processAutomaticPaymentsServiceProvider).hasDue,
+  );
   int _index = 0;
 
   /// Pestañas ya abiertas: se construyen la primera vez que se visitan y
@@ -49,6 +55,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _automaticPayments.resume().catchError(
+            (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'home.resume'),
+          ),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Al recuperar la red: sube lo pendiente y baja lo cambiado, sin banner.
       _connectivitySub = startConnectivitySyncListener(
@@ -56,32 +67,46 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'home.sync'),
             ),
       );
-      _syncIfStale();
-      _processAutomaticPayments();
+      _automaticPayments.start().catchError(
+        (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'home.start'),
+      );
     });
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _connectivitySub?.cancel();
     super.dispose();
   }
 
-  Future<void> _processAutomaticPayments() async {
-    await ref.read(processAutomaticPaymentsServiceProvider).run();
-    ref.invalidate(expensesListProvider);
-    ref.invalidate(automaticPaymentsListProvider);
+  Future<void> _syncThenProcess() {
+    final syncService = ref.read(syncServiceProvider);
+    final process = ref.read(processAutomaticPaymentsServiceProvider);
+    return syncThenProcess(
+      shouldSync: () => _shouldSync(syncService, process),
+      sync: syncService.syncNow,
+      process: () async {
+        final created = await process.run();
+        if (mounted) {
+          ref.invalidate(expensesListProvider);
+          ref.invalidate(automaticPaymentsListProvider);
+        }
+        return created;
+      },
+      push: syncService.pushPendingIfOnline,
+    );
   }
 
-  Future<void> _syncIfStale() async {
+  /// Con conexión, sincroniza si los datos están viejos o hay cobros por generar.
+  Future<bool> _shouldSync(SyncService syncService, ProcessAutomaticPaymentsService process) async {
     final list = await Connectivity().checkConnectivity();
     final offline = list.isNotEmpty && list.every((r) => r == ConnectivityResult.none);
-    if (offline) return;
-    final syncService = ref.read(syncServiceProvider);
+    if (offline) return false;
     final lastSync = await syncService.getLastSync();
     final isStale = lastSync == null ||
         DateTime.now().difference(lastSync) > const Duration(minutes: 5);
-    if (isStale) await syncService.syncNow();
+    return isStale || await process.hasDue();
   }
 
   void _select(int i) {

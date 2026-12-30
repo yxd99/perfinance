@@ -3,6 +3,31 @@ const List<String> _monthAbbreviations = [
   'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
 ];
 
+const List<String> _monthNames = [
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+
+const List<String> _weekdayNames = [
+  'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo',
+];
+
+/// Nombre del mes en minúscula: 'enero'.
+String monthName(DateTime date) => _monthNames[date.month - 1];
+
+/// '15 de enero'.
+String formatDayOfMonth(DateTime date) => '${date.day} de ${monthName(date)}';
+
+/// '15 ene'.
+String formatShortDay(DateTime date) => '${date.day} ${_monthAbbreviations[date.month - 1]}';
+
+/// 'Viernes 15 de enero'.
+String formatWeekdayDate(DateTime date) =>
+    capitalizeFirst('${_weekdayNames[date.weekday - 1]} ${formatDayOfMonth(date)}');
+
+String capitalizeFirst(String text) =>
+    text.isEmpty ? text : '${text[0].toUpperCase()}${text.substring(1)}';
+
 /// Formatea una fecha como '15 may 2026'. La conversión de zona horaria
 /// es responsabilidad del caller — este helper no llama `.toLocal()`.
 String formatDisplayDate(DateTime date) =>

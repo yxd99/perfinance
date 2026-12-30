@@ -1,3 +1,5 @@
+import 'package:perfinance/data/repositories/service_payment_repository.dart';
+import 'package:perfinance/features/household_services/household_services_provider.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +28,7 @@ import 'package:perfinance/features/expenses/quick_add_expense.dart';
 import 'package:perfinance/features/expenses/widgets/account_note_chip.dart';
 import 'package:perfinance/features/expenses/widgets/movement_rows.dart';
 import 'package:perfinance/features/expenses/widgets/spent_paid_breakdown.dart';
+import 'package:perfinance/features/household_services/service_kind.dart';
 import 'package:perfinance/features/payments/payment_history_row.dart';
 import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:perfinance/services/sync_service.dart';
@@ -146,6 +149,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       ];
     }
 
+    final serviceKindIds = ref.watch(serviceKindIdsProvider).valueOrNull ?? const {};
     final now = DateTime.now();
     // Encabezados de día y filas en una sola lista plana para un único builder.
     final items = <Object>[];
@@ -181,6 +185,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             return ExpenseMovementRow(
               key: ValueKey(e.id),
               movement: m,
+              serviceIcon: e.serviceId == null
+                  ? null
+                  : serviceKindOf(serviceKindIds[e.serviceId] ?? '').icon,
               hideValues: hideValues,
               onTap: () => _openForm(context, edit: e),
               confirmDelete: () => _confirmDelete(context),
@@ -562,8 +569,15 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
 
   Future<void> _delete(Expense e) async {
     setState(() => _removed.add(e.id));
+    // Se toma antes: la pantalla puede cerrarse mientras se borra.
+    final container = ProviderScope.containerOf(context);
     try {
-      await ref.read(expenseRepositoryProvider).delete(e.id);
+      if (e.serviceId == null) {
+        await ref.read(expenseRepositoryProvider).delete(e.id);
+      } else {
+        // El período vuelve a quedar por pagar.
+        await ref.read(servicePaymentRepositoryProvider).deletePayment(e);
+      }
     } catch (err, st) {
       ErrorReporter.capture(err, st, operation: 'expenses.delete', details: {'expense_id': e.id});
       if (!mounted) return;
@@ -576,10 +590,24 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       );
       return;
     }
-    ref.invalidate(expensesListProvider);
-    ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
-          (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'expenses.push'),
-        );
+    if (e.serviceId != null) {
+      afterServiceWrite(container);
+    } else {
+      container.invalidate(expensesListProvider);
+      container.read(syncServiceProvider).pushPendingIfOnline().catchError(
+            (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'expenses.push'),
+          );
+    }
+    if (!mounted) return;
+    // Con la lista ya sin el egreso se deja de ocultar: registrar otra vez el
+    // pago de un servicio repite el mismo id.
+    try {
+      await ref.read(egresosListProvider.future);
+    } catch (err, st) {
+      ErrorReporter.capture(err, st, operation: 'expenses.reload');
+      return;
+    }
+    if (mounted) setState(() => _removed.remove(e.id));
   }
 }
 

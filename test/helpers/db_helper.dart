@@ -20,7 +20,9 @@ Future<dynamic> openTestDatabase({
     // Needs a real file: an in-memory database is discarded when closed.
     final dir = await Directory.systemTemp.createTemp('perfinance_migration');
     path = '${dir.path}/test.db';
-    final createFn = fromVersion >= 16
+    final createFn = fromVersion >= 17
+        ? _createV17Schema
+        : fromVersion >= 16
         ? _createV16Schema
         : fromVersion >= 15
         ? _createV15Schema
@@ -253,6 +255,30 @@ Future<void> _createV11Schema(dynamic db) async {
 
 /// Base de un usuario con la app ya instalada (llegada por upgrades, así que
 /// `debt_payments` tiene ON DELETE CASCADE).
+Future<void> _createV17Schema(dynamic db) async {
+  await _createV16Schema(db);
+  await db.execute('ALTER TABLE $tableCardPayments ADD COLUMN payment_method_id TEXT');
+  await db.execute(
+    'ALTER TABLE $tableCardPayments ADD COLUMN is_adjustment INTEGER NOT NULL DEFAULT 0',
+  );
+  await db.execute('ALTER TABLE $tableDebtPayments ADD COLUMN payment_method_id TEXT');
+  for (final (parent, child, key) in [
+    (tableCreditCards, tableCardPayments, 'card_id'),
+    (tableDebts, tableDebtPayments, 'debt_id'),
+    (tableReceivables, tableReceivablePayments, 'receivable_id'),
+  ]) {
+    await db.execute('ALTER TABLE $parent ADD COLUMN deleted_at TEXT');
+    await db.execute('''
+      CREATE TRIGGER trg_keep_history_$parent
+      BEFORE DELETE ON $parent
+      WHEN EXISTS (SELECT 1 FROM $child WHERE $key = OLD.id)
+      BEGIN
+        SELECT RAISE(ABORT, '$parent with payments cannot be deleted');
+      END
+    ''');
+  }
+}
+
 Future<void> _createV16Schema(dynamic db) async {
   await _createV15Schema(db);
   await db.execute('ALTER TABLE $tableCreditCards ADD COLUMN color_slot INTEGER');

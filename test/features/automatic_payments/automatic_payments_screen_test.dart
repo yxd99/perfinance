@@ -13,6 +13,9 @@ import 'package:perfinance/features/expenses/widgets/account_note_chip.dart';
 import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../household_services/fixtures.dart';
+import '../household_services/harness.dart';
+
 AutomaticPayment _payment({required String id, required String description, String status = 'active'}) =>
     AutomaticPayment(
       id: id,
@@ -96,5 +99,24 @@ void main() {
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     expect(find.text('Netflix'), findsOneWidget);
+  });
+
+  testWidgets('eliminar el de un servicio lo deja manual con su fecha, valor y cuenta',
+      (tester) async {
+    final h = await Harness.create();
+    await h.addAuto(auto(nextRun: DateTime(2027, 1, 22)));
+    await h.add(service(name: 'Internet', autoId: 'a1'));
+    await h.pump(tester, const Scaffold(body: AutomaticPaymentsScreen()));
+    await tester.drag(find.text('Internet').first, const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar').last);
+    await tester.pumpAndSettle();
+
+    expect(await h.rows('automatic_payments'), isEmpty);
+    final s = (await h.rows('household_services')).single;
+    expect(s['automatic_payment_id'], isNull);
+    expect(s['next_due_date'], '2027-01-22');
+    expect(s['estimated_amount'], 89900);
+    expect(s['payment_ref'], 'visa');
   });
 }

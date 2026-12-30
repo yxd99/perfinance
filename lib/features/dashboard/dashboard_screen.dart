@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:perfinance/features/dashboard/services_section.dart';
+import 'package:perfinance/features/household_services/household_services_provider.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,6 +63,7 @@ class DashboardScreen extends ConsumerWidget {
       bottom: false,
       child: RefreshIndicator(
         onRefresh: () async {
+          refreshServices(ref.invalidate);
           ref.invalidate(expensesListProvider);
           ref.invalidate(paymentsProvider);
           ref.invalidate(expensePaymentDisplayProvider);
@@ -110,6 +113,8 @@ class DashboardScreen extends ConsumerWidget {
             ],
             const PaymentsNoticeCard(),
             _AttentionRows(hideValues: hideValues, month: selectedMonth),
+            // Los servicios hablan de hoy: no van al mirar otro mes.
+            if (_isSameMonth(selectedMonth, now)) const ServicesSection(),
             spend.when(
               data: (s) => _AccountsGroup(spend: s, cards: cards, hideValues: hideValues, now: now),
               loading: () => const SizedBox.shrink(),

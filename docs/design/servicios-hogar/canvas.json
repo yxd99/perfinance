@@ -1,0 +1,432 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-29T13:17:57Z"
+ },
+ "title": "Servicios del hogar",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 900,
+   "title": "Servicios: lista con estados",
+   "radius": 40
+  },
+  "PrimeraVez.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Primera vez: los básicos ya están",
+   "radius": 40
+  },
+  "Vacia.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Vacía: eliminaste todos",
+   "radius": 40
+  },
+  "MasEntrada.dc.html": {
+   "x": 1410,
+   "y": 0,
+   "w": 390,
+   "h": 910,
+   "title": "Entrada desde Más (fila nueva resaltada)",
+   "radius": 40
+  },
+  "MesAviso.dc.html": {
+   "x": 1880,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Mes: aviso de vencidos y próximos",
+   "radius": 40
+  },
+  "Crear.dc.html": {
+   "x": 0,
+   "y": 1290,
+   "w": 390,
+   "h": 960,
+   "title": "Crear servicio",
+   "radius": 40
+  },
+  "Editar.dc.html": {
+   "x": 470,
+   "y": 1290,
+   "w": 390,
+   "h": 1052,
+   "title": "Editar servicio",
+   "radius": 40
+  },
+  "Eliminar.dc.html": {
+   "x": 940,
+   "y": 1290,
+   "w": 390,
+   "h": 844,
+   "title": "Eliminar servicio",
+   "radius": 40
+  },
+  "Pagar.dc.html": {
+   "x": 0,
+   "y": 2722,
+   "w": 390,
+   "h": 844,
+   "title": "Registrar el pago",
+   "radius": 40
+  },
+  "PagoListo.dc.html": {
+   "x": 470,
+   "y": 2722,
+   "w": 390,
+   "h": 844,
+   "title": "Después de pagar",
+   "radius": 40
+  },
+  "Egresos.dc.html": {
+   "x": 940,
+   "y": 2722,
+   "w": 390,
+   "h": 860,
+   "title": "Así queda en Egresos",
+   "radius": 40
+  },
+  "Detalle.dc.html": {
+   "x": 0,
+   "y": 3962,
+   "w": 390,
+   "h": 1142,
+   "title": "Detalle con gráfica",
+   "radius": 40
+  },
+  "HistorialBarra.dc.html": {
+   "x": 470,
+   "y": 3962,
+   "w": 390,
+   "h": 1142,
+   "title": "Al tocar otra barra",
+   "radius": 40
+  },
+  "DetalleVencido.dc.html": {
+   "x": 940,
+   "y": 3962,
+   "w": 390,
+   "h": 1142,
+   "title": "Servicio cada 2 meses, vencido",
+   "radius": 40
+  },
+  "HistorialSinPago.dc.html": {
+   "x": 1410,
+   "y": 3962,
+   "w": 390,
+   "h": 1184,
+   "title": "Un mes sin pago, y bajó",
+   "radius": 40
+  },
+  "HistorialUno.dc.html": {
+   "x": 1880,
+   "y": 3962,
+   "w": 390,
+   "h": 926,
+   "title": "Un solo pago",
+   "radius": 40
+  },
+  "HistorialVacio.dc.html": {
+   "x": 2350,
+   "y": 3962,
+   "w": 390,
+   "h": 780,
+   "title": "Sin pagos todavía",
+   "radius": 40
+  },
+  "VincularOpciones.dc.html": {
+   "x": 0,
+   "y": 5526,
+   "w": 390,
+   "h": 844,
+   "title": "Dos formas de vincularlo",
+   "radius": 40
+  },
+  "VincularNuevo.dc.html": {
+   "x": 470,
+   "y": 5526,
+   "w": 390,
+   "h": 844,
+   "title": "Crear el auto-pago desde el servicio",
+   "radius": 40
+  },
+  "VincularExistente.dc.html": {
+   "x": 940,
+   "y": 5526,
+   "w": 390,
+   "h": 844,
+   "title": "Usar un auto-pago que ya tienes",
+   "radius": 40
+  },
+  "DetalleAuto.dc.html": {
+   "x": 1410,
+   "y": 5526,
+   "w": 390,
+   "h": 1072,
+   "title": "Servicio con cobro automático",
+   "radius": 40
+  },
+  "AutoPagos.dc.html": {
+   "x": 1880,
+   "y": 5526,
+   "w": 390,
+   "h": 844,
+   "title": "Así se ve en Auto-pagos",
+   "radius": 40
+  },
+  "Desvincular.dc.html": {
+   "x": 2350,
+   "y": 5526,
+   "w": 390,
+   "h": 844,
+   "title": "Desvincular",
+   "radius": 40
+  },
+  "EliminarAuto.dc.html": {
+   "x": 2820,
+   "y": 5526,
+   "w": 390,
+   "h": 844,
+   "title": "Eliminar un servicio vinculado",
+   "radius": 40
+  },
+  "NotificacionValidar.dc.html": {
+   "x": 0,
+   "y": 6978,
+   "w": 390,
+   "h": 844,
+   "title": "Aviso al día siguiente del cobro",
+   "radius": 40
+  },
+  "ListaPorValidar.dc.html": {
+   "x": 470,
+   "y": 6978,
+   "w": 390,
+   "h": 844,
+   "title": "En la lista queda «Por validar»",
+   "radius": 40
+  },
+  "Validar.dc.html": {
+   "x": 940,
+   "y": 6978,
+   "w": 390,
+   "h": 844,
+   "title": "Al tocar el aviso",
+   "radius": 40
+  },
+  "OtroValor.dc.html": {
+   "x": 1410,
+   "y": 6978,
+   "w": 390,
+   "h": 844,
+   "title": "Si fue otro valor",
+   "radius": 40
+  },
+  "OtroValorListo.dc.html": {
+   "x": 1880,
+   "y": 6978,
+   "w": 390,
+   "h": 1090,
+   "title": "Queda validado con el valor real",
+   "radius": 40
+  },
+  "NoSeCobro.dc.html": {
+   "x": 2350,
+   "y": 6978,
+   "w": 390,
+   "h": 1190,
+   "title": "Si no se cobró",
+   "radius": 40
+  },
+  "Notificacion.dc.html": {
+   "x": 0,
+   "y": 8548,
+   "w": 390,
+   "h": 844,
+   "title": "Notificación en el teléfono",
+   "radius": 40
+  },
+  "Permiso.dc.html": {
+   "x": 470,
+   "y": 8548,
+   "w": 390,
+   "h": 844,
+   "title": "Pedir permiso al guardar la primera fecha",
+   "radius": 40
+  },
+  "Recordatorios.dc.html": {
+   "x": 940,
+   "y": 8548,
+   "w": 390,
+   "h": 900,
+   "title": "Ajustes de recordatorios",
+   "radius": 40
+  },
+  "PermisoBloqueado.dc.html": {
+   "x": 1410,
+   "y": 8548,
+   "w": 390,
+   "h": 1040,
+   "title": "Avisos bloqueados en el teléfono",
+   "radius": 40
+  },
+  "OscuroLista.dc.html": {
+   "x": 0,
+   "y": 9968,
+   "w": 390,
+   "h": 900,
+   "title": "Oscuro: lista",
+   "radius": 40
+  },
+  "OscuroDetalle.dc.html": {
+   "x": 470,
+   "y": 9968,
+   "w": 390,
+   "h": 1142,
+   "title": "Oscuro: gráfica de un servicio bimestral",
+   "radius": 40
+  },
+  "OscuroPagar.dc.html": {
+   "x": 940,
+   "y": 9968,
+   "w": 390,
+   "h": 844,
+   "title": "Oscuro: registrar pago",
+   "radius": 40
+  },
+  "OscuroAuto.dc.html": {
+   "x": 1410,
+   "y": 9968,
+   "w": 390,
+   "h": 1072,
+   "title": "Oscuro: servicio automático",
+   "radius": 40
+  },
+  "OscuroValidar.dc.html": {
+   "x": 1880,
+   "y": 9968,
+   "w": 390,
+   "h": 844,
+   "title": "Oscuro: validar el cobro",
+   "radius": 40
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "PrimeraVez.dc.html",
+  "Vacia.dc.html",
+  "MasEntrada.dc.html",
+  "MesAviso.dc.html",
+  "Crear.dc.html",
+  "Editar.dc.html",
+  "Eliminar.dc.html",
+  "Pagar.dc.html",
+  "PagoListo.dc.html",
+  "Egresos.dc.html",
+  "Detalle.dc.html",
+  "HistorialBarra.dc.html",
+  "DetalleVencido.dc.html",
+  "HistorialSinPago.dc.html",
+  "HistorialUno.dc.html",
+  "HistorialVacio.dc.html",
+  "VincularOpciones.dc.html",
+  "VincularNuevo.dc.html",
+  "VincularExistente.dc.html",
+  "DetalleAuto.dc.html",
+  "AutoPagos.dc.html",
+  "Desvincular.dc.html",
+  "EliminarAuto.dc.html",
+  "NotificacionValidar.dc.html",
+  "ListaPorValidar.dc.html",
+  "Validar.dc.html",
+  "OtroValor.dc.html",
+  "OtroValorListo.dc.html",
+  "NoSeCobro.dc.html",
+  "Notificacion.dc.html",
+  "Permiso.dc.html",
+  "Recordatorios.dc.html",
+  "PermisoBloqueado.dc.html",
+  "OscuroLista.dc.html",
+  "OscuroDetalle.dc.html",
+  "OscuroPagar.dc.html",
+  "OscuroAuto.dc.html",
+  "OscuroValidar.dc.html"
+ ],
+ "notes": {
+  "t0": {
+   "x": 0,
+   "y": -240,
+   "text": "1. El módulo",
+   "kind": "title1",
+   "maxW": 2270
+  },
+  "t1": {
+   "x": 0,
+   "y": 1050,
+   "text": "2. Crear, editar y eliminar",
+   "kind": "title1",
+   "maxW": 1330
+  },
+  "t2": {
+   "x": 0,
+   "y": 2482,
+   "text": "3. Pagar y verlo en Egresos",
+   "kind": "title1",
+   "maxW": 1330
+  },
+  "t3": {
+   "x": 0,
+   "y": 3722,
+   "text": "4. Histórico: ¿subió o bajó?",
+   "kind": "title1",
+   "maxW": 2740
+  },
+  "t4": {
+   "x": 0,
+   "y": 5286,
+   "text": "5. Vincular un servicio con Auto-pagos",
+   "kind": "title1",
+   "maxW": 3210
+  },
+  "t5": {
+   "x": 0,
+   "y": 6738,
+   "text": "6. Valida si se hizo el pago",
+   "kind": "title1",
+   "maxW": 2740
+  },
+  "t6": {
+   "x": 0,
+   "y": 8308,
+   "text": "7. Recordatorios",
+   "kind": "title1",
+   "maxW": 1800
+  },
+  "t7": {
+   "x": 0,
+   "y": 9728,
+   "text": "8. Modo oscuro",
+   "kind": "title1",
+   "maxW": 2270
+  },
+  "info": {
+   "x": -420,
+   "y": 0,
+   "w": 340,
+   "text": "Datos de ejemplo: servicios, valores y fechas son inventados. Hoy es jueves 14 de enero; en la sección 6 es sábado 23 de enero, el día después del cobro de Internet.\n\nLos servicios básicos (energía, agua, gas e internet) vienen puestos; se pueden editar o eliminar."
+  }
+ },
+ "designSystems": []
+}

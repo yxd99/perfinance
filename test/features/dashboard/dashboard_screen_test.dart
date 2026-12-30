@@ -1,3 +1,5 @@
+import 'package:perfinance/features/household_services/household_services_provider.dart';
+import 'package:perfinance/features/household_services/service_status.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,6 +76,7 @@ Future<void> _pump(
         creditCardsListProvider.overrideWith((ref) async => [
               CreditCard(id: 'card-1', userId: 'u', alias: 'Visa Bancolombia', cutOffDay: 40, managementFee: 0),
             ]),
+        servicesMonthProvider.overrideWith((ref) async => ServicesMonth([])),
         overdueAutomaticPaymentsProvider.overrideWith((ref) async => <AutomaticPayment>[]),
         dashboardMinPaymentSummaryProvider
             .overrideWith((ref) async => const DashboardMinPaymentSummary(totalPending: 0, pendingByCard: {})),

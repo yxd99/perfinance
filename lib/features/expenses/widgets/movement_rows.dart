@@ -183,6 +183,7 @@ class ExpenseMovementRow extends ConsumerWidget {
     required this.onTap,
     this.confirmDelete,
     this.onDeleted,
+    this.serviceIcon,
   });
 
   final Movement movement;
@@ -192,6 +193,9 @@ class ExpenseMovementRow extends ConsumerWidget {
   /// Sin borrado la fila solo se edita.
   final Future<bool> Function()? confirmDelete;
   final VoidCallback? onDeleted;
+
+  /// Solo en el pago de un servicio del hogar: va antes de la cuenta.
+  final IconData? serviceIcon;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -242,9 +246,22 @@ class ExpenseMovementRow extends ConsumerWidget {
                               ),
                               const SizedBox(width: 6),
                             ],
+                            if (serviceIcon case final icon?) ...[
+                              Icon(icon, size: 13, color: c.accent),
+                              const SizedBox(width: 4),
+                            ],
                             Expanded(
-                              child: Text(
-                                movement.accountLabel,
+                              child: Text.rich(
+                                TextSpan(children: [
+                                  if (serviceIcon != null) ...[
+                                    TextSpan(
+                                      text: 'Servicio',
+                                      style: TextStyle(color: c.accent, fontWeight: FontWeight.w600),
+                                    ),
+                                    const TextSpan(text: ' · '),
+                                  ],
+                                  TextSpan(text: movement.accountLabel),
+                                ]),
                                 style: t.bodySmall?.copyWith(color: c.textMuted),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

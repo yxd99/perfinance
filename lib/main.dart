@@ -4,6 +4,7 @@ import 'package:perfinance/core/config/supabase_config.dart';
 import 'package:perfinance/core/observability/error_reporter.dart';
 import 'package:perfinance/core/router/app_router.dart';
 import 'package:perfinance/core/theme/app_theme.dart';
+import 'package:perfinance/features/household_services/reminder_host.dart';
 import 'package:perfinance/services/app_activity.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -68,12 +69,16 @@ class _PerfinanceAppState extends ConsumerState<PerfinanceApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'Perfinance',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      routerConfig: ref.watch(appRouterProvider),
+    final router = ref.watch(appRouterProvider);
+    return ReminderHost(
+      navigatorKey: router.routerDelegate.navigatorKey,
+      child: MaterialApp.router(
+        title: 'Perfinance',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        routerConfig: router,
+      ),
     );
   }
 }
