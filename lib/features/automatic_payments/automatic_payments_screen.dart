@@ -13,7 +13,7 @@ import 'package:perfinance/core/widgets/app_empty_state.dart';
 import 'package:perfinance/core/widgets/app_error_state.dart';
 import 'package:perfinance/core/widgets/currency_input.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
-import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
+import 'package:perfinance/data/repositories/service_payment_repository.dart';
 import 'package:perfinance/features/accounts/account_hue_provider.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payment_copy.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payment_form_screen.dart';
@@ -121,7 +121,7 @@ class AutomaticPaymentsScreen extends ConsumerWidget {
     );
     if (ok != true) return false;
     try {
-      await container.read(automaticPaymentRepositoryProvider).delete(p.id);
+      await container.read(servicePaymentRepositoryProvider).deleteAutomaticPayment(p.id);
     } catch (e, st) {
       ErrorReporter.capture(e, st, operation: 'automatic_payments.delete', details: {'id': p.id});
       messenger?.showSnackBar(const SnackBar(content: Text('No pudimos eliminar el pago automático. Prueba de nuevo.')));

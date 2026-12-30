@@ -234,26 +234,44 @@ class ServicePaymentRepository {
         await _updateService(txn, service.id, {'automatic_payment_id': null});
         return;
       }
-      // Un auto-pago en pausa pudo dejar atrás su fecha: esos periodos no se deben.
-      final next = auto.status == 'paused'
-          ? resumedRunDateFor(
-              frequency: auto.frequency,
-              dayOfMonth: auto.paymentDayOfMonth,
-              nextRunDate: auto.nextRunDate,
-              today: DateTime.now(),
-            )
-          : auto.nextRunDate;
-      await _updateService(txn, service.id, {
-        'automatic_payment_id': null,
-        // Si quedó un cobro sin hacer, ese periodo sigue pendiente.
-        'next_due_date': dateKey(service.nextDueDate ?? next),
-        'due_day': auto.paymentDayOfMonth,
-        'frequency': auto.frequency,
-        'estimated_amount': auto.amount,
-        'payment_type': auto.paymentType,
-        'payment_ref': auto.paymentRef,
-      });
-      if (deleteAutomaticPayment) await AutomaticPaymentRepository.deleteWith(txn, auto.id);
+      await _makeManual(txn, service, auto);
+      if (deleteAutomaticPayment) {
+        await AutomaticPaymentRepository.deleteWith(txn, auto.id);
+      } else if (service.isPaused) {
+        await _skipPausedPeriods(txn, auto);
+      }
+    });
+  }
+
+  /// Elimina un auto-pago. El servicio que lo usaba vuelve a pagarse a mano, con
+  /// la fecha, el valor y la cuenta que tenía.
+  Future<void> deleteAutomaticPayment(String id) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      final auto = await _autoPayment(txn, id);
+      if (auto == null) return;
+      final rows = await txn.query(
+        tableHouseholdServices,
+        where: 'automatic_payment_id = ? AND deleted_at IS NULL',
+        whereArgs: [id],
+      );
+      for (final r in rows) {
+        await _makeManual(txn, HouseholdService.fromJson(r), auto);
+      }
+      await AutomaticPaymentRepository.deleteWith(txn, id);
+    });
+  }
+
+  /// Guarda los cambios del servicio. Si sale de la pausa, su auto-pago sigue
+  /// desde el próximo periodo: los que pasaron no se cobran.
+  Future<void> updateService(HouseholdService service) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      final previous = await _service(txn, service.id);
+      await HouseholdServiceRepository.updateWith(txn, service);
+      if (previous == null || !previous.isPaused || service.isPaused) return;
+      final auto = await _autoPayment(txn, service.automaticPaymentId);
+      if (auto != null) await _skipPausedPeriods(txn, auto);
     });
   }
 
@@ -268,6 +286,9 @@ class ServicePaymentRepository {
       await HouseholdServiceRepository.deleteWith(txn, service.id);
       if (deleteAutomaticPayment && autoId != null) {
         await AutomaticPaymentRepository.deleteWith(txn, autoId);
+      } else if (service.isPaused) {
+        final auto = await _autoPayment(txn, autoId);
+        if (auto != null) await _skipPausedPeriods(txn, auto);
       }
     });
   }
@@ -342,6 +363,42 @@ class ServicePaymentRepository {
   ) {
     final next = nextUnpaidDueDate(service, paid, payments);
     return next.isBefore(dayOf(auto.nextRunDate)) ? next : null;
+  }
+
+  /// Próximo cobro de [auto] sin los periodos que pasaron en pausa.
+  static DateTime _resumedRunDate(AutomaticPayment auto) => resumedRunDateFor(
+        frequency: auto.frequency,
+        dayOfMonth: auto.paymentDayOfMonth,
+        nextRunDate: auto.nextRunDate,
+        today: DateTime.now(),
+      );
+
+  static Future<void> _skipPausedPeriods(DatabaseExecutor db, AutomaticPayment auto) async {
+    final next = _resumedRunDate(auto);
+    if (next == auto.nextRunDate) return;
+    await _updateAuto(db, auto.id, {'next_run_date': next.toIso8601String()});
+  }
+
+  /// Suelta [service] de [auto] y le deja sus datos de pago.
+  static Future<void> _makeManual(
+    DatabaseExecutor db,
+    HouseholdService service,
+    AutomaticPayment auto,
+  ) {
+    // En pausa la fecha pudo quedar atrás: esos periodos no se deben.
+    final next = auto.status == 'paused' || service.isPaused
+        ? _resumedRunDate(auto)
+        : auto.nextRunDate;
+    return _updateService(db, service.id, {
+      'automatic_payment_id': null,
+      // Si quedó un cobro sin hacer, ese periodo sigue pendiente.
+      'next_due_date': dateKey(service.nextDueDate ?? next),
+      'due_day': auto.paymentDayOfMonth,
+      'frequency': auto.frequency,
+      'estimated_amount': auto.amount,
+      'payment_type': auto.paymentType,
+      'payment_ref': auto.paymentRef,
+    });
   }
 
   static HouseholdService _followingAuto(HouseholdService s, AutomaticPayment auto) =>

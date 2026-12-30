@@ -47,7 +47,10 @@ class AutomaticPaymentRepository {
     final dateStr = '${onOrBefore.year.toString().padLeft(4, '0')}-${onOrBefore.month.toString().padLeft(2, '0')}-${onOrBefore.day.toString().padLeft(2, '0')}';
     final rows = await db.query(
       tableAutomaticPayments,
-      where: "user_id = ? AND sync_status != ? AND status = 'active' AND substr(next_run_date, 1, 10) <= ?",
+      // Mientras su servicio esté en pausa, el auto-pago no cobra.
+      where: "user_id = ? AND sync_status != ? AND status = 'active' AND substr(next_run_date, 1, 10) <= ? "
+          'AND NOT EXISTS (SELECT 1 FROM $tableHouseholdServices s '
+          "WHERE s.automatic_payment_id = $tableAutomaticPayments.id AND s.deleted_at IS NULL AND s.status = 'paused')",
       whereArgs: [userId, 'pending_delete', dateStr],
       orderBy: 'next_run_date ASC',
     );

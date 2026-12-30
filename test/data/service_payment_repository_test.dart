@@ -408,6 +408,103 @@ void main() {
     });
   });
 
+  group('servicio en pausa con auto-pago', () {
+    final nov22 = DateTime(2026, 11, 22);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    /// Servicio en pausa cuyo auto-pago dejó pasar el cobro de noviembre.
+    Future<HouseholdService> paused() async {
+      await services.insert(service(name: 'Internet'));
+      await autos.insert(auto(nextRun: nov22));
+      await repo.link(await stored(), await storedAuto());
+      await repo.updateService((await stored()).copyWith(status: 'paused'));
+      return stored();
+    }
+
+    Future<void> expectResumed() async {
+      final a = await storedAuto();
+      expect(a.nextRunDate.isBefore(today), isFalse);
+      expect(a.nextRunDate.day, 22);
+    }
+
+    test('mientras está en pausa no crea egresos ni mueve la fecha', () async {
+      await paused();
+      expect(await process(today), 0);
+      expect(await all(), isEmpty);
+      expect((await storedAuto()).nextRunDate, nov22);
+    });
+
+    test('al reactivarlo sigue desde el próximo periodo, sin cobrar los que pasaron', () async {
+      await repo.updateService((await paused()).copyWith(status: 'active'));
+      await expectResumed();
+      expect(await process(today.subtract(const Duration(days: 1))), 0);
+      expect(await all(), isEmpty);
+      final synced = await db.query(tableAutomaticPayments);
+      expect(synced.single[columnSyncStatus], isNot('synced'));
+    });
+
+    test('editar un servicio activo no mueve un cobro atrasado', () async {
+      await services.insert(service(name: 'Internet'));
+      await autos.insert(auto(nextRun: nov22));
+      await repo.link(await stored(), await storedAuto());
+      await repo.updateService((await stored()).copyWith(name: 'Fibra'));
+      expect((await stored()).name, 'Fibra');
+      expect((await storedAuto()).nextRunDate, nov22);
+    });
+
+    test('al desvincularlo ni el servicio ni el auto-pago deben lo que pasó', () async {
+      await repo.unlink(await paused(), deleteAutomaticPayment: false);
+      await expectResumed();
+      expect((await stored()).nextDueDate!.isBefore(today), isFalse);
+    });
+
+    test('al eliminar solo el servicio el auto-pago no cobra lo que pasó', () async {
+      await repo.deleteService(await paused());
+      await expectResumed();
+    });
+  });
+
+  group('eliminar el auto-pago desde Auto-pagos', () {
+    test('el servicio pasa a manual y conserva fecha, valor, cuenta y avisos', () async {
+      await linked();
+      await process(jan22);
+
+      await repo.deleteAutomaticPayment('a1');
+
+      final after = await stored();
+      expect(after.automaticPaymentId, isNull);
+      expect(after.nextDueDate, feb22);
+      expect(after.dueDay, 22);
+      expect(after.estimatedAmount, 89900);
+      expect(after.paymentType, 'credit_card');
+      expect(after.paymentRef, 'visa');
+      expect(after.remindersEnabled, isTrue);
+      expect(await autos.getAll('u1'), isEmpty);
+      expect(await all(), hasLength(1));
+    });
+
+    test('si el servicio está en pausa no queda debiendo lo que pasó', () async {
+      await services.insert(service(name: 'Internet'));
+      await autos.insert(auto(nextRun: DateTime(2026, 11, 22)));
+      await repo.link(await stored(), await storedAuto());
+      await repo.updateService((await stored()).copyWith(status: 'paused'));
+
+      await repo.deleteAutomaticPayment('a1');
+
+      final after = await stored();
+      expect(after.isPaused, isTrue);
+      expect(after.nextDueDate!.isBefore(dayOf(DateTime.now())), isFalse);
+      expect(after.nextDueDate!.day, 22);
+    });
+
+    test('sin servicio vinculado solo se elimina', () async {
+      await autos.insert(auto(nextRun: jan22));
+      await repo.deleteAutomaticPayment('a1');
+      expect(await autos.getAll('u1'), isEmpty);
+    });
+  });
+
   group('traer pagos anteriores', () {
     setUp(() async {
       await services.insert(service(name: 'Internet'));

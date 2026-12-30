@@ -88,8 +88,10 @@ class HouseholdServiceRepository {
 
   /// Guarda lo que la persona edita. No toca `deleted_at` ni la marca de
   /// restauración: solo los cambian [delete] y [restoreBasics].
-  Future<void> update(HouseholdService s) async {
-    final db = await _db;
+  Future<void> update(HouseholdService s) async => updateWith(await _db, s);
+
+  /// Igual que [update], dentro de la transacción de otro repositorio.
+  static Future<void> updateWith(DatabaseExecutor db, HouseholdService s) async {
     final row = _toRow(s)
       ..remove('id')
       ..remove('user_id')

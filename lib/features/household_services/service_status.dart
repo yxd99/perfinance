@@ -125,6 +125,10 @@ class ServiceStatus {
   /// Vinculado y sin un cobro fallido por pagar: no se paga a mano.
   final bool chargesAlone;
 
+  /// Hay un periodo vencido por pagar a mano, aunque también falte validar un cobro.
+  bool get hasOverduePeriod =>
+      !service.isPaused && !chargesAlone && (dueDate?.isBefore(today) ?? false);
+
   /// Cobro más antiguo que falta validar.
   Expense? get toValidate {
     for (final p in payments.reversed) {

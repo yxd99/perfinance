@@ -72,6 +72,22 @@ void main() {
     expect(saved.status, 'paused');
   });
 
+  testWidgets('reactivar un servicio no cobra los periodos que pasaron en pausa', (tester) async {
+    final h = await Harness.create();
+    await h.addAuto(auto(nextRun: DateTime(2026, 11, 22)));
+    final s = service(autoId: 'a1', status: 'paused');
+    await h.add(s);
+    await h.pump(tester, ServiceFormScreen(edit: s));
+
+    await tapText(tester, 'Pausar servicio');
+    await tapText(tester, 'Guardar cambios');
+
+    expect((await h.services.getById('s1'))!.status, 'active');
+    final next = DateTime.parse((await h.rows('automatic_payments')).single['next_run_date'] as String);
+    final now = DateTime.now();
+    expect(next.isBefore(DateTime(now.year, now.month, now.day)), isFalse);
+  });
+
   testWidgets('eliminar pide confirmación y deja los pagos en Egresos', (tester) async {
     final h = await Harness.create();
     final s = service(name: 'Gas natural', kind: 'gas', due: DateTime(2027, 1, 18));

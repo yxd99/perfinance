@@ -50,6 +50,72 @@ void main() {
     expect(find.text('AUTO-PAGO VINCULADO'), findsOneWidget);
   });
 
+  group('con un pago pendiente', () {
+    const sheet = 'Crear un auto-pago nuevo';
+
+    Future<Harness> overdue(WidgetTester tester) async {
+      final h = await Harness.create();
+      await h.add(service(name: 'Internet', due: DateTime(2027, 1, 10), dueDay: 10, estimate: 89900)
+          .copyWith(paymentType: 'credit_card', paymentRef: 'visa'));
+      await h.pump(tester, const ServiceDetailScreen(serviceId: 's1'));
+      await openSheet(tester);
+      expect(find.text('Hay un pago pendiente'), findsOneWidget);
+      expect(find.textContaining('10 de enero'), findsWidgets);
+      expect(find.text(sheet), findsNothing);
+      return h;
+    }
+
+    Future<void> tapLast(WidgetTester tester, String text) async {
+      await tester.tap(find.text(text).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('"Continuar sin registrar" abre la hoja y no crea egresos', (tester) async {
+      final h = await overdue(tester);
+      await tapLast(tester, 'Continuar sin registrar');
+      expect(find.text(sheet), findsOneWidget);
+      expect(await h.rows('expenses'), isEmpty);
+    });
+
+    testWidgets('"Cancelar" no sigue', (tester) async {
+      await overdue(tester);
+      await tapLast(tester, 'Cancelar');
+      expect(find.text(sheet), findsNothing);
+    });
+
+    testWidgets('también avisa si además hay un cobro por validar', (tester) async {
+      final h = await Harness.create();
+      await h.add(service(name: 'Internet', due: DateTime(2027, 1, 10), dueDay: 10), [
+        payment(DateTime(2026, 12, 10), 89900, id: 'p1', confirmed: false),
+      ]);
+      await h.pump(tester, const ServiceDetailScreen(serviceId: 's1'));
+      // La hoja para validar se abre sola; la persona la cierra.
+      await tester.tapAt(const Offset(200, 10));
+      await tester.pumpAndSettle();
+      await openSheet(tester);
+      expect(find.text('Hay un pago pendiente'), findsOneWidget);
+      expect(find.text(sheet), findsNothing);
+    });
+
+    testWidgets('registrar el pago sigue con la vinculación', (tester) async {
+      final h = await overdue(tester);
+      await tapLast(tester, 'Registrar el pago');
+      await tester.enterText(find.byType(TextFormField).last, '89900');
+      await tapLast(tester, 'Registrar pago');
+      expect(await h.rows('expenses'), hasLength(1));
+      expect(find.text(sheet), findsOneWidget);
+    });
+
+    testWidgets('cancelar el registro no sigue con la vinculación', (tester) async {
+      final h = await overdue(tester);
+      await tapLast(tester, 'Registrar el pago');
+      await tapLast(tester, 'Cancelar');
+      expect(await h.rows('expenses'), isEmpty);
+      expect(find.text(sheet), findsNothing);
+      expect(find.text('Hay un pago pendiente'), findsNothing);
+    });
+  });
+
   testWidgets('"Usar uno que ya tienes" vincula y sin conexión lo avisa', (tester) async {
     final h = await manual();
     h.online = false;

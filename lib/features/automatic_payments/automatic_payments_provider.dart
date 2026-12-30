@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
 import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
 import 'package:perfinance/data/repositories/credit_card_repository.dart';
+import 'package:perfinance/data/repositories/household_service_repository.dart';
 import 'package:perfinance/data/repositories/payment_method_repository.dart';
 import 'package:perfinance/features/auth/auth_provider.dart';
 import 'package:perfinance/services/process_automatic_payments_service.dart';
@@ -10,6 +11,19 @@ final automaticPaymentsListProvider = FutureProvider<List<AutomaticPayment>>((re
   final user = await ref.watch(authStateProvider.future);
   if (user == null) return [];
   return ref.read(automaticPaymentRepositoryProvider).getAll(user.id);
+});
+
+/// Los que sí cobran: ni ellos ni el servicio que los usa están en pausa.
+final _chargingAutomaticPaymentsProvider = FutureProvider<List<AutomaticPayment>>((ref) async {
+  final user = await ref.watch(authStateProvider.future);
+  final list = await ref.watch(automaticPaymentsListProvider.future);
+  if (user == null || list.isEmpty) return const [];
+  final services = await ref.read(householdServiceRepositoryProvider).getAll(user.id);
+  final pausedByService = {
+    for (final s in services)
+      if (s.isPaused) s.automaticPaymentId,
+  };
+  return list.where((p) => p.status != 'paused' && !pausedByService.contains(p.id)).toList();
 });
 
 /// Resumen de pagos automáticos por mes: total y desglose por tarjeta/medio usado.
@@ -38,11 +52,10 @@ class AutomaticPaymentByAccount {
 /// (fallo de sync/proceso). No se mezclan con el resumen del mes: son un
 /// dato desactualizado que hay que alertar aparte, no ocultar.
 final overdueAutomaticPaymentsProvider = FutureProvider<List<AutomaticPayment>>((ref) async {
-  final list = await ref.watch(automaticPaymentsListProvider.future);
+  final list = await ref.watch(_chargingAutomaticPaymentsProvider.future);
   final today = DateTime.now();
   final startOfToday = DateTime(today.year, today.month, today.day);
   return list
-      .where((p) => p.status != 'paused')
       .where((p) => p.nextRunDate.isBefore(startOfToday))
       .toList();
 });
@@ -64,12 +77,11 @@ bool _belongsToMonth(AutomaticPayment p, DateTime month) {
 final dashboardAutomaticPaymentsSummaryProvider = FutureProvider<AutomaticPaymentsSummary>((ref) async {
   final user = await ref.watch(authStateProvider.future);
   if (user == null) return const AutomaticPaymentsSummary(totalPerMonth: 0, byAccount: []);
-  final list = await ref.watch(automaticPaymentsListProvider.future);
+  final list = await ref.watch(_chargingAutomaticPaymentsProvider.future);
   if (list.isEmpty) return const AutomaticPaymentsSummary(totalPerMonth: 0, byAccount: []);
 
   final now = DateTime.now();
   final dueThisMonth = list
-      .where((p) => p.status != 'paused')
       .where((p) => _belongsToMonth(p, now))
       .toList();
   if (dueThisMonth.isEmpty) return const AutomaticPaymentsSummary(totalPerMonth: 0, byAccount: []);

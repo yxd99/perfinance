@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:perfinance/core/observability/error_reporter.dart';
 import 'package:perfinance/core/theme/app_colors.dart';
+import 'package:perfinance/core/utils/date_format_utils.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
 import 'package:perfinance/data/models/household_service.dart';
 import 'package:perfinance/data/repositories/service_payment_repository.dart';
@@ -13,6 +14,8 @@ import '../automatic_payments/automatic_payments_provider.dart';
 import 'household_services_provider.dart';
 import 'previous_payments.dart';
 import 'service_link_screen.dart';
+import 'service_payment_sheet.dart';
+import 'service_status.dart';
 
 const _offlineMessage =
     'Auto-pago vinculado. Sin conexión no pudimos traer sus pagos anteriores.';
@@ -93,6 +96,65 @@ Future<void> bringPreviousPaymentsNow(
 
 enum _LinkChoice { create, existing }
 
+void _showLoadError(BuildContext context) =>
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('No pudimos cargar tus auto-pagos. Intenta de nuevo.')));
+
+enum _OverdueChoice { register, skip }
+
+/// Al vincular, la fecha pasa a ser la del auto-pago y un periodo vencido dejaría
+/// de verse. Antes se ofrece registrarlo. Devuelve el servicio como quedó, o
+/// null si la persona no quiere seguir.
+Future<HouseholdService?> _settleOverdue(
+  BuildContext context,
+  ProviderContainer container,
+  HouseholdService service,
+) async {
+  DateTime? asked;
+  while (true) {
+    final ServiceStatus? status;
+    try {
+      status = await container.read(serviceStatusProvider(service.id).future);
+    } catch (e, st) {
+      ErrorReporter.capture(e, st, operation: 'services.link_overdue');
+      if (context.mounted) _showLoadError(context);
+      return null;
+    }
+    if (!context.mounted) return null;
+    if (status == null || !status.hasOverduePeriod) return status?.service ?? service;
+    final due = status.dueDate!;
+    // Sigue vencido el mismo periodo: cerró la hoja sin registrar.
+    if (due == asked) return null;
+    asked = due;
+
+    final choice = await showDialog<_OverdueChoice>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Hay un pago pendiente'),
+        content: Text('El pago de ${status!.service.name} del ${formatDayOfMonth(due)} no está '
+            'registrado. Si continúas, el servicio toma la fecha del auto-pago y ese pago '
+            'deja de aparecer como pendiente.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _OverdueChoice.register),
+            child: const Text('Registrar el pago'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _OverdueChoice.skip),
+            child: const Text('Continuar sin registrar'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+        ],
+      ),
+    );
+    if (choice == null || !context.mounted) return null;
+    if (choice == _OverdueChoice.skip) return status.service;
+    await showServicePaymentSheet(context, status);
+    if (!context.mounted) return null;
+  }
+}
+
 /// Hoja "Vincular con Auto-pagos" y el camino que elijan.
 Future<void> startServiceLink(
   BuildContext context,
@@ -100,6 +162,10 @@ Future<void> startServiceLink(
   HouseholdService service,
 ) async {
   final navigator = Navigator.of(context);
+  final ready = await _settleOverdue(context, container, service);
+  if (ready == null || !context.mounted) return;
+  service = ready;
+
   final List<AutomaticPayment> free;
   try {
     free = unlinkedAutomaticPayments(
@@ -108,10 +174,7 @@ Future<void> startServiceLink(
     );
   } catch (e, st) {
     ErrorReporter.capture(e, st, operation: 'services.link_options');
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('No pudimos cargar tus auto-pagos. Intenta de nuevo.')));
-    }
+    if (context.mounted) _showLoadError(context);
     return;
   }
   if (!context.mounted) return;

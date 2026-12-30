@@ -142,8 +142,9 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
   }
 
   Future<void> _store(HouseholdService service) {
-    final repo = ref.read(householdServiceRepositoryProvider);
-    return widget.edit == null ? repo.insert(service) : repo.update(service);
+    return widget.edit == null
+        ? ref.read(householdServiceRepositoryProvider).insert(service)
+        : ref.read(servicePaymentRepositoryProvider).updateService(service);
   }
 
   Future<void> _save() async {
