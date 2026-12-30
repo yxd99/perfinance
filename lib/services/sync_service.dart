@@ -412,7 +412,7 @@ class SyncService {
             await autoPayRepo.deleteLocal(a.id);
           case PushAction.upsert:
             await automaticPaymentsTable.upsert(_toRemoteAutomaticPayment(a), onConflict: 'id');
-            await autoPayRepo.markSynced(a.id);
+            await autoPayRepo.markSynced(a);
           case PushAction.skip:
             break;
         }

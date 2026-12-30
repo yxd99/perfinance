@@ -165,12 +165,13 @@ class ServicePaymentRepository {
       await ExpenseRepository.deleteWith(txn, payment.id);
       final service = await _service(txn, payment.serviceId!);
       if (service == null) return;
-      if (await _autoPayment(txn, service.automaticPaymentId) != null) return;
       final due = payment.serviceDueDate!;
-      final next = service.nextDueDate;
+      // Un vinculado al día no tiene fecha propia: la que sigue es la del cobro.
+      final auto = await _autoPayment(txn, service.automaticPaymentId);
+      final next = service.nextDueDate ?? (auto == null ? null : dayOf(auto.nextRunDate));
       if (next == null || !due.isBefore(next)) return;
       final left = await _payments(txn, service.id);
-      if (left.any((p) => !p.serviceDueDate!.isBefore(due))) return;
+      if (_isMonthPaid(left, due) || left.any((p) => p.serviceDueDate!.isAfter(due))) return;
       await _updateService(txn, service.id, {'next_due_date': dateKey(due)});
     });
   }

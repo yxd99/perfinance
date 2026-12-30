@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payment_form_screen.dart';
 import 'package:perfinance/features/household_services/service_link_screen.dart';
 import 'package:perfinance/features/automatic_payments/automatic_payments_screen.dart';
 import 'package:perfinance/features/dashboard/dashboard_screen.dart';
 import 'package:perfinance/features/expenses/expense_form_screen.dart';
+import 'package:perfinance/features/expenses/expenses_provider.dart';
 import 'package:perfinance/features/expenses/expenses_screen.dart';
 import 'package:perfinance/features/household_services/service_form_screen.dart';
 import 'package:perfinance/features/household_services/service_kind.dart';
@@ -62,6 +64,27 @@ void main() {
         isEmpty);
     expect((await h.rows('household_services')).single['next_due_date'].toString(),
         startsWith('2027-01-14'));
+  });
+
+  testWidgets('un pago eliminado y registrado otra vez vuelve a verse en Egresos',
+      (tester) async {
+    final h = await paid();
+    final original = (await h.expenses.getAll('u1')).single;
+    await h.pump(tester, const Scaffold(body: ExpensesScreen()));
+    await tester.drag(find.text('Servicio · Débito'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Servicio · Débito'), findsNothing);
+
+    // El id sale del servicio y el periodo: el pago nuevo repite el anterior.
+    await h.db.delete('expenses');
+    await h.expenses.insert(original);
+    ProviderScope.containerOf(tester.element(find.byType(ExpensesScreen)))
+        .invalidate(expensesListProvider);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Servicio · Débito'), findsOneWidget);
   });
 
   testWidgets('el egreso de un servicio eliminado conserva su ícono', (tester) async {

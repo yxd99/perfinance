@@ -114,16 +114,28 @@ class _BodyState extends ConsumerState<_Body> {
   /// Barra elegida; null es la última.
   int? _selected;
   bool _showAll = false;
+  bool _validationOffered = false;
 
   @override
   void initState() {
     super.initState();
-    // Una sola vez por apertura; «Validar el cobro» la vuelve a abrir.
-    if (widget.status.stage == ServiceStage.toValidate) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _validate();
-      });
-    }
+    _offerValidation();
+  }
+
+  @override
+  void didUpdateWidget(_Body old) {
+    super.didUpdateWidget(old);
+    // El aviso puede abrir el servicio antes de que se genere el cobro.
+    _offerValidation();
+  }
+
+  /// Una sola vez por apertura; «Validar el cobro» la vuelve a abrir.
+  void _offerValidation() {
+    if (_validationOffered || widget.status.stage != ServiceStage.toValidate) return;
+    _validationOffered = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) _validate();
+    });
   }
 
   void _validate() {

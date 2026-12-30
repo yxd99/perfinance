@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:perfinance/features/expenses/expenses_provider.dart';
 import 'package:perfinance/features/household_services/service_detail_screen.dart';
 
 import 'fixtures.dart';
@@ -39,6 +41,30 @@ void main() {
     await tester.tap(find.text('Validar el cobro'));
     await tester.pumpAndSettle();
     expect(find.text(question), findsOneWidget);
+  });
+
+  testWidgets('la hoja sale una vez si el cobro llega con el servicio abierto',
+      (tester) async {
+    final h = await Harness.create();
+    await h.addAuto(auto(nextRun: DateTime(2027, 1, 13)));
+    await h.add(service(name: 'Internet', dueDay: 13, autoId: 'a1'));
+    await h.pump(tester, const ServiceDetailScreen(serviceId: 's1'));
+    expect(find.text(question), findsNothing);
+
+    Future<void> reload() async {
+      ProviderScope.containerOf(tester.element(find.byType(ServiceDetailScreen)))
+          .invalidate(expensesListProvider);
+      await tester.pumpAndSettle();
+    }
+
+    await h.expenses.insert(payment(DateTime(2027, 1, 13), 89900, id: 'c1', confirmed: false));
+    await reload();
+    expect(find.text(question), findsOneWidget);
+
+    await tester.tap(find.text('Ahora no'));
+    await tester.pumpAndSettle();
+    await reload();
+    expect(find.text(question), findsNothing);
   });
 
   testWidgets('"Sí, se cobró" confirma el egreso', (tester) async {

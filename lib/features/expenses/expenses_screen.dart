@@ -592,12 +592,22 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     }
     if (e.serviceId != null) {
       afterServiceWrite(container);
+    } else {
+      container.invalidate(expensesListProvider);
+      container.read(syncServiceProvider).pushPendingIfOnline().catchError(
+            (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'expenses.push'),
+          );
+    }
+    if (!mounted) return;
+    // Con la lista ya sin el egreso se deja de ocultar: registrar otra vez el
+    // pago de un servicio repite el mismo id.
+    try {
+      await ref.read(egresosListProvider.future);
+    } catch (err, st) {
+      ErrorReporter.capture(err, st, operation: 'expenses.reload');
       return;
     }
-    ref.invalidate(expensesListProvider);
-    ref.read(syncServiceProvider).pushPendingIfOnline().catchError(
-          (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'expenses.push'),
-        );
+    if (mounted) setState(() => _removed.remove(e.id));
   }
 }
 

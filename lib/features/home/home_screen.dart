@@ -23,7 +23,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// Shell principal: barra inferior Mes · Egresos · + · Deudas · Más.
 ///
 /// Al abrir sincroniza si los datos están viejos, procesa los pagos automáticos
-/// y escucha la red para subir lo pendiente al reconectar.
+/// y escucha la red para subir lo pendiente al reconectar. Al volver del segundo
+/// plano procesa los pagos automáticos que vencieron entretanto.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -33,6 +34,11 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  late final AppLifecycleListener _lifecycle;
+  late final _automaticPayments = AutomaticPaymentsRunner(
+    run: _syncThenProcess,
+    hasDue: ref.read(processAutomaticPaymentsServiceProvider).hasDue,
+  );
   int _index = 0;
 
   /// Pestañas ya abiertas: se construyen la primera vez que se visitan y
@@ -49,6 +55,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _automaticPayments.resume().catchError(
+            (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'home.resume'),
+          ),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Al recuperar la red: sube lo pendiente y baja lo cambiado, sin banner.
       _connectivitySub = startConnectivitySyncListener(
@@ -56,7 +67,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'home.sync'),
             ),
       );
-      _syncThenProcess().catchError(
+      _automaticPayments.start().catchError(
         (Object e, StackTrace st) => ErrorReporter.capture(e, st, operation: 'home.start'),
       );
     });
@@ -64,6 +75,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _connectivitySub?.cancel();
     super.dispose();
   }

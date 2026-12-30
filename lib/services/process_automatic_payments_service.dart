@@ -111,6 +111,23 @@ Future<void> syncThenProcess({
   if (await process() > 0) await push();
 }
 
+/// Genera los cobros al abrir la app y al volver a ella, una vez a la vez.
+class AutomaticPaymentsRunner {
+  AutomaticPaymentsRunner({required this.run, required this.hasDue});
+
+  final Future<void> Function() run;
+  final Future<bool> Function() hasDue;
+  Future<void>? _running;
+
+  Future<void> start() => _running ??= run().whenComplete(() => _running = null);
+
+  /// La app puede llevar días en segundo plano: el cobro de hoy no se generó al
+  /// abrirla. Si no hay cobros por generar no hace nada, tampoco sincronizar.
+  Future<void> resume() async {
+    if (await hasDue()) await start();
+  }
+}
+
 class ProcessAutomaticPaymentsService {
   ProcessAutomaticPaymentsService(this._ref);
   final Ref _ref;

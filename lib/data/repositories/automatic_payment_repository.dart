@@ -199,13 +199,15 @@ class AutomaticPaymentRepository {
     }
   }
 
-  Future<void> markSynced(String id) async {
+  /// Marca como subido solo si no cambió mientras subía: un valor corregido o un
+  /// cobro generado entretanto queda pendiente.
+  Future<void> markSynced(AutomaticPayment pushed) async {
     final db = await _db;
     await db.update(
       tableAutomaticPayments,
-      {columnSyncStatus: 'synced', columnUpdatedAt: DateTime.now().toIso8601String()},
-      where: 'id = ?',
-      whereArgs: [id],
+      {columnSyncStatus: 'synced'},
+      where: 'id = ? AND $columnUpdatedAt IS ?',
+      whereArgs: [pushed.id, pushed.updatedAt],
     );
   }
 

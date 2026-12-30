@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perfinance/data/models/automatic_payment.dart';
 import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
@@ -135,6 +137,55 @@ void main() {
 
     test('sin egresos nuevos no sube nada', () async {
       expect(await run(created: 0), ['sync', 'synced', 'process']);
+    });
+  });
+
+  group('AutomaticPaymentsRunner', () {
+    test('al volver a la app genera solo si hay cobros por generar', () async {
+      var runs = 0;
+      var due = false;
+      final runner = AutomaticPaymentsRunner(run: () async => runs++, hasDue: () async => due);
+
+      await runner.resume();
+      expect(runs, 0);
+
+      due = true;
+      await runner.resume();
+      expect(runs, 1);
+    });
+
+    test('volver a la app mientras ya se generan no los repite', () async {
+      var runs = 0;
+      final gate = Completer<void>();
+      final runner = AutomaticPaymentsRunner(
+        run: () {
+          runs++;
+          return gate.future;
+        },
+        hasDue: () async => true,
+      );
+
+      final first = runner.start();
+      final second = runner.resume();
+      final third = runner.resume();
+      await pumpEventQueue();
+      gate.complete();
+      await Future.wait<void>([first, second, third]);
+      expect(runs, 1);
+    });
+
+    test('si una generación falla, la siguiente vuelve a intentar', () async {
+      var runs = 0;
+      final runner = AutomaticPaymentsRunner(
+        run: () async {
+          if (++runs == 1) throw Exception('boom');
+        },
+        hasDue: () async => true,
+      );
+
+      await expectLater(runner.start(), throwsException);
+      await runner.resume();
+      expect(runs, 2);
     });
   });
 }

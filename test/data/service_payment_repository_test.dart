@@ -310,6 +310,40 @@ void main() {
       await repo.deletePayment((await all()).firstWhere((e) => e.serviceDueDate == jan15));
       expect((await stored()).nextDueDate, DateTime(2027, 3, 15));
     });
+
+    test('otro pago del mismo mes con otra fecha lo deja pagado', () async {
+      await services.insert(service(due: jan15, dueDay: 15));
+      await expenses.insert(payment(DateTime(2027, 1, 10), 100, id: 'antes'));
+      await pay(await stored(), jan15, 100);
+      final next = (await stored()).nextDueDate;
+
+      await repo.deletePayment((await all()).firstWhere((e) => e.id != 'antes'));
+
+      expect((await stored()).nextDueDate, next);
+    });
+
+    test('el último cobro de un vinculado vuelve a quedar por pagar', () async {
+      await linked();
+      await process(jan22);
+      await repo.confirmCharge((await all()).single);
+
+      await repo.deletePayment((await all()).single);
+
+      expect((await stored()).nextDueDate, jan22);
+      expect((await storedAuto()).nextRunDate, feb22);
+      expect(await pay(await stored(), jan22, 100), isTrue);
+      expect((await stored()).nextDueDate, isNull);
+    });
+
+    test('eliminar un cobro antiguo de un vinculado no lo deja por pagar', () async {
+      await linked();
+      await process(jan22);
+      await process(feb22);
+
+      await repo.deletePayment((await all()).firstWhere((e) => e.serviceDueDate == jan22));
+
+      expect((await stored()).nextDueDate, isNull);
+    });
   });
 
   group('vincular', () {
@@ -486,5 +520,19 @@ void main() {
       expect(await run(found: 0), 0);
       expect(calls, ['sync', 'bring']);
     });
+  });
+
+  test('un auto-pago que cambia mientras sube queda pendiente', () async {
+    await autos.insert(auto(nextRun: jan22));
+    final pushed = (await autos.getPendingForPush('u1')).single;
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    await process(jan22);
+
+    await autos.markSynced(pushed);
+    final pending = (await autos.getPendingForPush('u1')).single;
+    expect(pending.nextRunDate, feb22);
+
+    await autos.markSynced(pending);
+    expect(await autos.getPendingForPush('u1'), isEmpty);
   });
 }
