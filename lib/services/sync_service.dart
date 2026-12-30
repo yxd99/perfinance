@@ -45,6 +45,7 @@ import 'package:perfinance/services/pull_cursor.dart';
 import 'package:perfinance/services/push_decision.dart';
 import 'package:perfinance/data/database/app_database.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:perfinance/services/reminder_scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:io';
@@ -93,6 +94,8 @@ class SyncService {
 
   /// Cierra la base SQLite, elimina el archivo local y limpia last sync. Llamar antes de signOut.
   Future<void> clearLocalDataOnLogout() async {
+    // Primero los avisos: se cancelan aunque falle lo que sigue.
+    await _ref.read(reminderSchedulerProvider).endSession();
     final db = await _ref.read(databaseProvider.future);
     final path = db.path;
     await db.close();

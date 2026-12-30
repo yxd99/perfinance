@@ -16,11 +16,14 @@ import 'package:perfinance/data/repositories/household_service_repository.dart';
 import 'package:perfinance/features/auth/auth_provider.dart';
 import 'package:perfinance/features/credit_cards/credit_cards_provider.dart';
 import 'package:perfinance/features/household_services/household_services_provider.dart';
+import 'package:perfinance/services/reminder_scheduler.dart';
 import 'package:perfinance/features/savings/savings_provider.dart';
 import 'package:perfinance/services/sync_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
+
+import 'fake_reminders.dart';
 
 final testToday = DateTime(2027, 1, 14);
 
@@ -54,6 +57,10 @@ class Harness {
   final ExpenseRepository expenses;
   final FakeSync sync = FakeSync();
   bool online = true;
+  final FakeReminderNotifications reminders = FakeReminderNotifications();
+
+  /// Operaciones que reportó el programador de avisos.
+  final List<String> reported = [];
 
   Future<void> addAuto(AutomaticPayment a) =>
       AutomaticPaymentRepository(null, dbOverride: db).insert(a);
@@ -98,6 +105,8 @@ class Harness {
         databaseProvider.overrideWith((ref) async => db),
         authStateProvider.overrideWith((ref) => Stream.value(_FakeUser())),
         syncServiceProvider.overrideWithValue(sync),
+        reminderNotificationsProvider.overrideWithValue(reminders),
+        reminderReportProvider.overrideWithValue((e, st, operation) => reported.add(operation)),
         isOnlineProvider.overrideWith((ref) => online),
         todayProvider.overrideWith((ref) => testToday),
         creditCardsListProvider.overrideWith(

@@ -13,6 +13,7 @@ import 'package:perfinance/features/household_services/household_services_provid
 import 'package:perfinance/features/household_services/service_detail_screen.dart';
 import 'package:perfinance/features/household_services/service_form_screen.dart';
 import 'package:perfinance/features/household_services/service_payment_sheet.dart';
+import 'package:perfinance/features/household_services/service_reminders_screen.dart';
 import 'package:perfinance/features/household_services/service_status.dart';
 import 'package:perfinance/features/household_services/widgets/service_ui.dart';
 import 'package:perfinance/features/more/more_screen.dart' show InsetGroup;
@@ -38,6 +39,25 @@ class HouseholdServicesScreen extends ConsumerWidget {
 void _push(BuildContext context, Widget screen) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
 
+/// Acceso a los recordatorios, arriba a la derecha de la lista.
+class _Bell extends StatelessWidget {
+  const _Bell();
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: IconButton(
+            tooltip: 'Recordatorios',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(CupertinoIcons.bell),
+            onPressed: () => _push(context, const ServiceRemindersScreen()),
+          ),
+        ),
+      );
+}
+
 class _Empty extends ConsumerWidget {
   const _Empty();
 
@@ -62,7 +82,7 @@ class _Empty extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final t = Theme.of(context).textTheme;
-    return Center(
+    final body = Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -90,6 +110,7 @@ class _Empty extends ConsumerWidget {
         ),
       ),
     );
+    return Column(children: [const _Bell(), Expanded(child: body)]);
   }
 }
 
@@ -118,6 +139,7 @@ class _List extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.only(top: 8, bottom: 32),
       children: [
+        const _Bell(),
         if (firstTime)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),

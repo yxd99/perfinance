@@ -13,6 +13,7 @@ import 'package:perfinance/features/automatic_payments/automatic_payments_provid
 import 'package:perfinance/features/expenses/widgets/account_picker.dart';
 import 'package:perfinance/features/household_services/household_services_provider.dart';
 import 'package:perfinance/features/household_services/service_kind.dart';
+import 'package:perfinance/features/household_services/widgets/reminder_permission_sheet.dart';
 import 'package:perfinance/features/household_services/widgets/service_ui.dart';
 import 'package:perfinance/features/household_services/service_link_sheet.dart';
 import 'package:perfinance/features/household_services/service_unlink_sheet.dart';
@@ -92,7 +93,12 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
     });
   }
 
-  Future<void> _write(String operation, Future<void> Function() write, {Object? result}) async {
+  Future<void> _write(
+    String operation,
+    Future<void> Function() write, {
+    Object? result,
+    Future<void> Function()? after,
+  }) async {
     if (_saving) return;
     setState(() => _saving = true);
     final container = ProviderScope.containerOf(context);
@@ -101,6 +107,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
       await write();
       afterServiceWrite(container);
       if (mounted) navigator.pop(result);
+      await after?.call();
     } catch (e, st) {
       ErrorReporter.capture(e, st, operation: operation);
       if (!mounted) return;
@@ -142,7 +149,23 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
   Future<void> _save() async {
     final service = await _current();
     if (service == null || !mounted) return;
-    await _write('services.save', () => _store(service));
+    final container = ProviderScope.containerOf(context);
+    final below = Navigator.of(context).context;
+    await _write(
+      'services.save',
+      () => _store(service),
+      after: () => _offerReminders(below, container, service),
+    );
+  }
+
+  /// Con la primera fecha guardada se ofrece activar los avisos.
+  Future<void> _offerReminders(
+    BuildContext below,
+    ProviderContainer container,
+    HouseholdService service,
+  ) async {
+    if (service.nextDueDate == null || service.status == 'paused' || !below.mounted) return;
+    await offerReminders(below, container);
   }
 
   /// Guarda primero el servicio y después abre la hoja de vinculación.
@@ -170,6 +193,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
       setState(() => _saving = false);
     }
     if (below.mounted) await startServiceLink(below, container, service);
+    if (below.mounted) await _offerReminders(below, container, service);
   }
 
   Future<void> _delete() async {

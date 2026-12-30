@@ -175,6 +175,8 @@ void main() {
     await h.pump(tester, _screen, size: const Size(320, 640), textScale: 2);
     expect(tester.takeException(), isNull);
 
+    await tester.scrollUntilVisible(find.widgetWithText(OutlinedButton, 'Pagar'), 100,
+        scrollable: find.byType(Scrollable).first);
     await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Pagar'));
     await tester.pumpAndSettle();
     await openPaymentSheet(tester);
