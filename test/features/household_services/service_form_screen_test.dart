@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoDatePicker;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perfinance/data/repositories/automatic_payment_repository.dart';
@@ -28,8 +29,36 @@ void main() {
     final saved = (await h.services.getAll('u1')).single;
     expect(saved.name, 'Gas natural');
     expect(saved.kind, 'gas');
-    expect(saved.nextDueDate, DateTime(2027, 1, 14));
-    expect(saved.dueDay, 14);
+    // La primera fecha que se puede escoger es mañana.
+    expect(saved.nextDueDate, DateTime(2027, 1, 15));
+    expect(saved.dueDay, 15);
+  });
+
+  testWidgets('la próxima fecha de pago siempre es posterior a hoy', (tester) async {
+    final h = await Harness.create();
+    final s = service(due: DateTime(2027, 1, 13));
+    await h.add(s);
+    await h.pump(tester, ServiceFormScreen(edit: s));
+
+    await tapText(tester, 'Próxima fecha límite de pago');
+    final picker = tester.widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker));
+    expect(picker.minimumDate, DateTime(2027, 1, 15));
+    await tapText(tester, 'Listo');
+    await tapText(tester, 'Guardar cambios');
+    expect((await h.services.getById('s1'))!.nextDueDate, DateTime(2027, 1, 15));
+  });
+
+  testWidgets('editar un servicio vencido sin tocar la fecha la conserva', (tester) async {
+    final h = await Harness.create();
+    final s = service(due: DateTime(2027, 1, 13));
+    await h.add(s);
+    await h.pump(tester, ServiceFormScreen(edit: s));
+
+    await tester.enterText(name, 'Luz');
+    await tapText(tester, 'Guardar cambios');
+    final saved = (await h.services.getById('s1'))!;
+    expect(saved.name, 'Luz');
+    expect(saved.nextDueDate, DateTime(2027, 1, 13));
   });
 
   testWidgets('el nombre escrito no se reemplaza al cambiar de tipo', (tester) async {

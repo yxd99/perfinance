@@ -71,6 +71,9 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
   @override
   void initState() {
     super.initState();
+    // Llega escrito el valor que se puso en el servicio; el último pago es solo guía.
+    final value = widget.status.autoPayment?.amount ?? widget.status.service.estimatedAmount;
+    if (value != null && value > 0) _amount.text = formatCurrency(value);
     _loadLastMethod();
   }
 
@@ -242,11 +245,13 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
                         TextButton(
                           onPressed: () async {
                             final due = status.dueDate!;
+                            // Posterior a hoy, aunque se pague un vencido.
+                            final base = due.isAfter(status.today) ? due : status.today;
                             final picked = await pickServiceDate(
                               context,
                               initial: _next,
-                              min: DateTime(due.year, due.month, due.day + 1),
-                              max: DateTime(due.year + 2, due.month, due.day),
+                              min: DateTime(base.year, base.month, base.day + 1),
+                              max: DateTime(base.year + 2, base.month, base.day),
                             );
                             if (mounted) setState(() => _next = picked);
                           },

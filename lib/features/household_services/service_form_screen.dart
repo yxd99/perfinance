@@ -83,7 +83,8 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
     final picked = await pickServiceDate(
       context,
       initial: _due ?? today,
-      min: DateTime(today.year - 1),
+      // El próximo pago siempre es posterior a hoy.
+      min: DateTime(today.year, today.month, today.day + 1),
       max: DateTime(today.year + 2, 12, 31),
     );
     if (!mounted || picked == _due) return;
@@ -309,7 +310,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
                   validator: (_) => null,
                 ),
                 const SizedBox(height: 4),
-                Text('Es una guía. Al pagar escribes el valor de la factura.', style: muted),
+                Text('Al pagar aparece ya escrito y lo puedes cambiar.', style: muted),
                 const SizedBox(height: 16),
                 Text('Lo pagas con (opcional)', style: muted),
                 const SizedBox(height: 6),
